@@ -327,7 +327,7 @@ export default function CustomerStatement() {
     try {
       // Process each unpaid bill sequentially
       for (const sale of unpaidSales) {
-        const outstanding = roundNumber(safeParseFloat(sale.totalAmount) - safeParseFloat(sale.amountPaid))
+        const outstanding = roundNumber(safeParseFloat(sale.totalAmount) - getOriginalAmountPaid(sale))
         if (outstanding <= 0) continue
 
         try {
@@ -384,12 +384,22 @@ export default function CustomerStatement() {
       .reduce((sum, ret) => sum + getCreditedRefundAmount(ret), 0)
   }
 
+  // For full-return sales, amountPaid is set to "0" by the server.
+  // Restore original amountPaid from return records to avoid double-deduction.
+  const getOriginalAmountPaid = (sale: Sale): number => {
+    if (sale.paymentStatus === "full_return") {
+      return customerReturns
+        .filter(ret => ret.saleId === sale.id)
+        .reduce((sum: number, ret: any) => sum + safeParseFloat(ret.totalRefund), 0)
+    }
+    return safeParseFloat(sale.amountPaid)
+  }
+
   const paidSales = useMemo(() => {
     return allSales.filter((s) => {
       const total = safeParseFloat(s.totalAmount)
-      const paid = safeParseFloat(s.amountPaid)
+      const paid = getOriginalAmountPaid(s)
       const returns = getSaleReturns(s.id)
-      // Sale is paid if total - paid - returns <= 0
       return roundNumber(total - paid - returns) <= 0
     })
   }, [allSales, customerReturns])
@@ -397,9 +407,8 @@ export default function CustomerStatement() {
   const unpaidSales = useMemo(() => {
     return allSales.filter((s) => {
       const total = safeParseFloat(s.totalAmount)
-      const paid = safeParseFloat(s.amountPaid)
+      const paid = getOriginalAmountPaid(s)
       const returns = getSaleReturns(s.id)
-      // Sale is unpaid if total - paid - returns > 0
       return roundNumber(total - paid - returns) > 0
     })
   }, [allSales, customerReturns])
@@ -407,7 +416,7 @@ export default function CustomerStatement() {
   // Corrected and improved stats calculations - INCLUDING return credits and credit balances
   const stats = useMemo(() => {
     const totalPurchases = allSales.reduce((sum, s) => sum + safeParseFloat(s.totalAmount), 0)
-    const totalPaid = allSales.reduce((sum, s) => sum + safeParseFloat(s.amountPaid), 0)
+    const totalPaid = allSales.reduce((sum, s) => sum + getOriginalAmountPaid(s), 0)
     const totalPaymentsReceived = paymentHistory.reduce((sum, p) => sum + safeParseFloat(p.amount), 0)
     
     // Calculate total return credits (only credited refunds reduce outstanding balance, not cash refunds)
@@ -455,7 +464,7 @@ export default function CustomerStatement() {
         })) || []
 
       const totalAmt = roundNumber(safeParseFloat(sale.totalAmount))
-      const paidAmt = roundNumber(safeParseFloat(sale.amountPaid))
+      const paidAmt = roundNumber(getOriginalAmountPaid(sale))
       
       // Calculate returns for this specific bill (only credited returns count)
       const billReturns = roundNumber(customerReturns
@@ -593,7 +602,7 @@ export default function CustomerStatement() {
       .filter((s) => s.dueDate)
       .map((s) => {
         const total = safeParseFloat(s.totalAmount)
-        const paid = safeParseFloat(s.amountPaid)
+        const paid = getOriginalAmountPaid(s)
         const returns = getSaleReturns(s.id)
         const outstanding = roundNumber(total - paid - returns)
         
@@ -701,7 +710,7 @@ export default function CustomerStatement() {
   const selectedSale = selectedSaleId ? allSales.find((s) => s.id === selectedSaleId) : null
   const selectedSaleReturns = selectedSale ? getSaleReturns(selectedSale.id) : 0
   const selectedSaleOutstanding = selectedSale
-    ? Math.max(0, roundNumber(safeParseFloat(selectedSale.totalAmount) - safeParseFloat(selectedSale.amountPaid) - selectedSaleReturns))
+    ? Math.max(0, roundNumber(safeParseFloat(selectedSale.totalAmount) - getOriginalAmountPaid(selectedSale) - selectedSaleReturns))
     : 0
 
   const generateBankStatement = async () => {
@@ -1726,7 +1735,7 @@ Thank you for your business!`
                     {paidSales.map((sale) => {
                       const saleReturns = getSaleReturns(sale.id)
                       const total = safeParseFloat(sale.totalAmount)
-                      const paid = safeParseFloat(sale.amountPaid)
+                      const paid = getOriginalAmountPaid(sale)
                       const outstanding = roundNumber(total - paid - saleReturns)
                       
                       return (
@@ -1779,7 +1788,7 @@ Thank you for your business!`
                                 Rs. {Math.round(safeParseFloat(sale.totalAmount)).toLocaleString()}
                               </p>
                               <div className="text-sm text-emerald-600 dark:text-emerald-400 font-medium font-mono">
-                                <div>Paid: Rs. {Math.round(safeParseFloat(sale.amountPaid)).toLocaleString()}</div>
+                                <div>Paid: Rs. {Math.round(paid).toLocaleString()}</div>
                                 {saleReturns > 0 && (
                                   <div className="text-orange-600 dark:text-orange-400">
                                     Returns: Rs. {Math.round(saleReturns).toLocaleString()}
@@ -2057,7 +2066,7 @@ Thank you for your business!`
                     {unpaidSales.map((sale) => {
                       const saleReturns = getSaleReturns(sale.id)
                       const total = safeParseFloat(sale.totalAmount)
-                      const paid = safeParseFloat(sale.amountPaid)
+                      const paid = getOriginalAmountPaid(sale)
                       const outstanding = roundNumber(total - paid - saleReturns)
                       const paidPercent = (paid / total) * 100
                       return (

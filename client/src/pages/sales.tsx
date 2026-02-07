@@ -222,8 +222,14 @@ export default function Sales() {
   const totals = useMemo(() => {
     return filteredSales.reduce((acc, sale) => {
       const total = parseFloat(sale.totalAmount) || 0;
-      const paid = parseFloat(sale.amountPaid) || 0;
-      const due = total - paid;
+      // For full-return sales, amountPaid is set to "0" by the server.
+      // Restore original paid amount from return records to avoid showing wrong due.
+      let paid = parseFloat(sale.amountPaid) || 0;
+      if (sale.paymentStatus === "full_return") {
+        const saleReturns = returnsBySaleId.get(sale.id) || [];
+        paid = saleReturns.reduce((sum, r) => sum + (parseFloat(r.totalRefund) || 0), 0);
+      }
+      const due = Math.max(0, total - paid);
 
       return {
         totalAmount: acc.totalAmount + total,
@@ -237,7 +243,7 @@ export default function Sales() {
       totalDue: 0,
       count: 0
     });
-  }, [filteredSales]);
+  }, [filteredSales, returnsBySaleId]);
 
   const refundTotals = useMemo(() => {
     return returns.reduce((acc, ret) => {
@@ -450,12 +456,15 @@ export default function Sales() {
               <div className="divide-y divide-slate-100 dark:divide-slate-700/50">
                 {visibleSales.map((sale) => {
                   const totalFloat = parseFloat(sale.totalAmount);
-                  const paidFloat = parseFloat(sale.amountPaid);
-                  const totalAmount = Math.round(totalFloat);
-                  const amountPaid = Math.round(paidFloat);
-                  const amountDue = Math.round(totalFloat - paidFloat);
                   const saleReturns = returnsBySaleId.get(sale.id) || [];
                   const totalRefund = saleReturns.reduce((sum, r) => sum + parseFloat(r.totalRefund || "0"), 0);
+                  // For full-return sales, restore original amountPaid from returns
+                  const paidFloat = sale.paymentStatus === "full_return"
+                    ? totalRefund
+                    : parseFloat(sale.amountPaid);
+                  const totalAmount = Math.round(totalFloat);
+                  const amountPaid = Math.round(paidFloat);
+                  const amountDue = Math.max(0, Math.round(totalFloat - paidFloat));
 
                   return (
                     <div
