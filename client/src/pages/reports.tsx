@@ -432,14 +432,16 @@ export default function Reports() {
     return refundMethodBreakdown.creditRefunds + refundMethodBreakdown.bankTransferRefunds;
   }, [refundMethodBreakdown.creditRefunds, refundMethodBreakdown.bankTransferRefunds]);
 
-  // Cash refunds only for sales in the filtered date range
-  // This prevents double-deduction: we only subtract cash refunds when the original
-  // sale's payment is also counted in initialPaymentsForNewSales
+  // Cash refunds only for sales in the filtered date range.
+  // Previously, refundMethodBreakdown.cashRefunds was used which filtered returns by return date,
+  // but initialPaymentsForNewSales uses sales filtered by sale date. This mismatch caused
+  // incorrect Cash in Hand when a bill was created on one day and returned on another day.
+  // Now we use filteredSalesReturns (returns for sales in the date range) to ensure consistency.
   const cashRefundsForFilteredSales = useMemo(() => {
-    const cashReturns = filteredSalesReturns.filter((ret) => ret.refundMethod === "cash");
+    const cashReturnTransactions = filteredSalesReturns.filter((ret) => ret.refundMethod === "cash");
     return {
-      amount: cashReturns.reduce((sum, ret) => sum + parseFloat(ret.totalRefund || "0"), 0),
-      count: cashReturns.length
+      amount: cashReturnTransactions.reduce((sum, ret) => sum + parseFloat(ret.totalRefund || "0"), 0),
+      count: cashReturnTransactions.length
     };
   }, [filteredSalesReturns]);
 
