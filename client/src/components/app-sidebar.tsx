@@ -17,7 +17,7 @@ import {
 import { Link, useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigationRefresh } from "@/hooks/use-navigation-refresh";
-import { prefetchPageData } from "@/lib/queryClient";
+import { prefetchPageData, queryClient } from "@/lib/queryClient";
 import {
   Sidebar,
   SidebarContent,
@@ -99,6 +99,21 @@ export function AppSidebar() {
       e.preventDefault();
       startTransition(() => {
         triggerRefresh();
+      });
+    }
+    // Invalidate relevant queries so pages show fresh data on navigation
+    const queryKeysToInvalidate: Record<string, string[][]> = {
+      '/': [["/api/dashboard-stats"]],
+      '/reports': [["/api/sales"], ["/api/payment-history"], ["/api/returns"]],
+      '/sales': [["/api/sales"]],
+      '/unpaid-bills': [["/api/sales"]],
+      '/returns': [["/api/returns"]],
+      '/returns/history': [["/api/returns"]],
+    };
+    const keys = queryKeysToInvalidate[url];
+    if (keys) {
+      keys.forEach(key => {
+        queryClient.invalidateQueries({ queryKey: key });
       });
     }
   };

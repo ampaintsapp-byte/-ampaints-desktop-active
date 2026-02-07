@@ -116,18 +116,21 @@ export default function Reports() {
     queryKey: ["/api/sales"],
     staleTime: 0,
     gcTime: 1000 * 60 * 5, // 5 minutes cache
+    refetchOnMount: 'always',
   });
 
   const { data: paymentHistoryRaw = [], isLoading: historyLoading } = useQuery<PaymentHistoryWithSale[]>({
     queryKey: ["/api/payment-history"],
     staleTime: 0,
     gcTime: 1000 * 60 * 5, // 5 minutes cache
+    refetchOnMount: 'always',
   });
 
   const { data: returnsRaw = [], isLoading: returnsLoading } = useQuery<ReturnWithItems[]>({
     queryKey: ["/api/returns"],
     staleTime: 0,
     gcTime: 1000 * 60 * 5, // 5 minutes cache
+    refetchOnMount: 'always',
   });
 
   const allSales = useDeferredValue(allSalesRaw);
