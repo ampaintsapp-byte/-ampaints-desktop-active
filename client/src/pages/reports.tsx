@@ -432,11 +432,24 @@ export default function Reports() {
     return refundMethodBreakdown.creditRefunds + refundMethodBreakdown.bankTransferRefunds;
   }, [refundMethodBreakdown.creditRefunds, refundMethodBreakdown.bankTransferRefunds]);
 
-  // Store Cash Balance = Initial payments at POS + Recovery in range - ONLY CASH REFUNDS
+  // Cash refunds only for sales in the filtered date range
+  // This prevents double-deduction: we only subtract cash refunds when the original
+  // sale's payment is also counted in initialPaymentsForNewSales
+  const cashRefundsForFilteredSales = useMemo(() => {
+    const cashReturns = filteredSalesReturns.filter((ret) => ret.refundMethod === "cash");
+    return {
+      amount: cashReturns.reduce((sum, ret) => sum + parseFloat(ret.totalRefund || "0"), 0),
+      count: cashReturns.length
+    };
+  }, [filteredSalesReturns]);
+
+  // Store Cash Balance = Initial payments at POS + Recovery in range - ONLY CASH REFUNDS for sales in range
   // Credit refunds don't affect cash in hand (they reduce customer balance)
+  // We use cashRefundsForFilteredSales to ensure we only subtract refunds for sales
+  // whose initial payment is counted in initialPaymentsForNewSales
   const storeCashBalance = useMemo(() => {
-    return initialPaymentsForNewSales + recoveryInRange - refundMethodBreakdown.cashRefunds;
-  }, [initialPaymentsForNewSales, recoveryInRange, refundMethodBreakdown.cashRefunds]);
+    return initialPaymentsForNewSales + recoveryInRange - cashRefundsForFilteredSales.amount;
+  }, [initialPaymentsForNewSales, recoveryInRange, cashRefundsForFilteredSales.amount]);
 
   const filteredSalesOutstanding = useMemo(() => {
     // Outstanding = Sales Total - Paid - Return Credits (only returns for filtered sales)
@@ -1145,9 +1158,9 @@ export default function Reports() {
                       <div>
                         <div className="text-xs text-slate-500 dark:text-slate-400 mb-1">Cash Refunds</div>
                         <div className="text-lg font-semibold text-rose-600 dark:text-rose-400 tabular-nums">
-                          -Rs. {Math.round(refundMethodBreakdown.cashRefunds).toLocaleString("en-IN")}
+                          -Rs. {Math.round(cashRefundsForFilteredSales.amount).toLocaleString("en-IN")}
                         </div>
-                        <div className="text-xs text-slate-400 mt-1">{refundMethodBreakdown.cashCount} cash returns</div>
+                        <div className="text-xs text-slate-400 mt-1">{cashRefundsForFilteredSales.count} cash returns</div>
                       </div>
                       <div>
                         <div className="text-xs text-slate-500 dark:text-slate-400 mb-1">Credited to Accounts</div>
