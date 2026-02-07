@@ -377,21 +377,16 @@ export default function CustomerStatement() {
 
   const customerName = allSales[0]?.customerName || "Customer"
 
-  // Calculate returns per sale
+  // Calculate returns per sale (all returns reduce what's owed, regardless of refund method)
   const getSaleReturns = (saleId: string): number => {
     return customerReturns
       .filter(ret => ret.saleId === saleId)
-      .reduce((sum, ret) => sum + getCreditedRefundAmount(ret), 0)
+      .reduce((sum, ret) => sum + safeParseFloat(ret.totalRefund), 0)
   }
 
-  // For full-return sales, amountPaid is set to "0" by the server.
-  // Restore original amountPaid from return records to avoid double-deduction.
+  // amountPaid is now preserved by the server even for full_return sales,
+  // so we can use the stored value directly.
   const getOriginalAmountPaid = (sale: Sale): number => {
-    if (sale.paymentStatus === "full_return") {
-      return customerReturns
-        .filter(ret => ret.saleId === sale.id)
-        .reduce((sum: number, ret: any) => sum + safeParseFloat(ret.totalRefund), 0)
-    }
     return safeParseFloat(sale.amountPaid)
   }
 
@@ -419,12 +414,15 @@ export default function CustomerStatement() {
     const totalPaid = allSales.reduce((sum, s) => sum + getOriginalAmountPaid(s), 0)
     const totalPaymentsReceived = paymentHistory.reduce((sum, p) => sum + safeParseFloat(p.amount), 0)
     
-    // Calculate total return credits (only credited refunds reduce outstanding balance, not cash refunds)
-    const totalReturnCredits = customerReturns.reduce((sum, r) => sum + getCreditedRefundAmount(r), 0)
+    // Calculate total return credits that were credited to account
+    const totalCreditedReturns = customerReturns.reduce((sum, r) => sum + getCreditedRefundAmount(r), 0)
     
-    // Outstanding = Bills - Payments - Returns (can be negative for credit/advance)
+    // Calculate total return value (all returns reduce what's owed)
+    const totalAllReturns = customerReturns.reduce((sum, r) => sum + safeParseFloat(r.totalRefund), 0)
+    
+    // Outstanding = Bills - Payments - All Returns (can be negative for credit/advance)
     // Negative value means customer has credit/advance balance
-    const totalOutstanding = roundNumber(totalPurchases - totalPaid - totalReturnCredits)
+    const totalOutstanding = roundNumber(totalPurchases - totalPaid - totalAllReturns)
     const hasCredit = totalOutstanding < 0
     // displayOutstanding is always positive for display purposes
     const displayOutstanding = roundNumber(Math.abs(totalOutstanding))
@@ -439,7 +437,7 @@ export default function CustomerStatement() {
       displayOutstanding, // Positive value for display
       hasCredit,
       totalPaymentsReceived: roundNumber(totalPaymentsReceived),
-      totalReturnCredits: roundNumber(totalReturnCredits),
+      totalReturnCredits: roundNumber(totalCreditedReturns),
       totalReturns: customerReturns.length,
     }
   }, [allSales, paidSales, unpaidSales, paymentHistory, customerReturns])
@@ -466,10 +464,10 @@ export default function CustomerStatement() {
       const totalAmt = roundNumber(safeParseFloat(sale.totalAmount))
       const paidAmt = roundNumber(getOriginalAmountPaid(sale))
       
-      // Calculate returns for this specific bill (only credited returns count)
+      // Calculate ALL returns for this bill (both cash and credit reduce what's owed)
       const billReturns = roundNumber(customerReturns
         .filter(ret => ret.saleId === sale.id)
-        .reduce((sum, ret) => sum + getCreditedRefundAmount(ret), 0))
+        .reduce((sum, ret) => sum + safeParseFloat(ret.totalRefund), 0))
       
       // Outstanding = Bill amount - Payments - Returns for this bill
       const outstandingAmt = roundNumber(Math.max(0, totalAmt - paidAmt - billReturns))
@@ -539,9 +537,33 @@ export default function CustomerStatement() {
       const returnMethod = ret.returnType === "bill" ? "Full Bill Return" : "Item Return"
       const reasonText = ret.reason ? ` - ${ret.reason}` : ""
 
-      // If refund method is "cash", credit should be 0 (no credit to account)
-      // If refund method is "credited", credit should be the refund amount
-      const creditAmount = getCreditedRefundAmount(ret)
+      let creditAmount: number
+      if (ret.refundMethod === 'credit') {
+        // Credit refund: full amount is credited to the customer's account
+        creditAmount = refundAmount
+      } else {
+        // Cash refund: cancels the unpaid portion of the associated bill
+        // For paid bills, the customer gets cash back externally (no ledger credit)
+        // For unpaid bills, the return cancels the outstanding debt
+        if (ret.saleId) {
+          const associatedSale = allSales.find(s => s.id === ret.saleId)
+          if (associatedSale) {
+            const billTotal = safeParseFloat(associatedSale.totalAmount)
+            const billPaid = safeParseFloat(associatedSale.amountPaid)
+            const billRecoveryPayments = paymentHistory
+              .filter(p => p.saleId === ret.saleId)
+              .reduce((sum, p) => sum + safeParseFloat(p.amount), 0)
+            const totalPaidOnBill = billPaid + billRecoveryPayments
+            const unpaidPortion = roundNumber(Math.max(0, billTotal - totalPaidOnBill))
+            // Credit = unpaid portion that the return cancels (capped at refund amount)
+            creditAmount = roundNumber(Math.min(refundAmount, unpaidPortion))
+          } else {
+            creditAmount = 0
+          }
+        } else {
+          creditAmount = 0
+        }
+      }
 
       return {
         id: `return-${ret.id}`,

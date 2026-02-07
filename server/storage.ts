@@ -3062,11 +3062,11 @@ export class DatabaseStorage implements IStorage {
           console.log(`[Storage] Updating sale ${returnData.saleId} to full return`)
           const [sale] = await db.select().from(sales).where(eq(sales.id, returnData.saleId))
           if (sale) {
+            // Keep original amountPaid so customer statement can accurately track what was actually paid
             await db
               .update(sales)
               .set({
                 paymentStatus: "full_return",
-                amountPaid: "0",
               })
               .where(eq(sales.id, returnData.saleId))
           }

@@ -345,27 +345,11 @@ export default function Reports() {
   }, [filteredSalesReturns]);
 
   const filteredSalesPaid = useMemo(() => {
-    // For full-return sales, amountPaid is set to "0" by the server.
-    // We must restore the original amountPaid (from return records) so that
-    // the "New Sales" calculation is not double-deducted (once via reduced amountPaid
-    // and again via refund subtraction).
-    const fullReturnRefundsBySaleId = new Map<string, number>();
-    for (const ret of filteredSalesReturns) {
-      if (ret.saleId) {
-        fullReturnRefundsBySaleId.set(
-          ret.saleId,
-          (fullReturnRefundsBySaleId.get(ret.saleId) || 0) + parseFloat(ret.totalRefund || "0")
-        );
-      }
-    }
+    // amountPaid is now preserved by the server even for full_return sales
     return filteredSales.reduce((sum, sale) => {
-      if (sale.paymentStatus === "full_return") {
-        // Restore original amountPaid from return records to prevent double-deduction
-        return sum + (fullReturnRefundsBySaleId.get(sale.id) || 0);
-      }
       return sum + parseFloat(sale.amountPaid);
     }, 0);
-  }, [filteredSales, filteredSalesReturns]);
+  }, [filteredSales]);
 
   const filteredPaymentsTotal = useMemo(() => {
     return filteredPayments.reduce((sum, payment) => sum + parseFloat(payment.amount), 0);
