@@ -345,8 +345,13 @@ export default function Reports() {
   }, [filteredSalesReturns]);
 
   const filteredSalesPaid = useMemo(() => {
-    // amountPaid is now preserved by the server even for full_return sales
+    // For full_return sales, use totalAmount as the effective paid amount since
+    // a full return can only happen on a fully paid bill. This handles legacy data
+    // where amountPaid may have been reset to 0 on full return.
     return filteredSales.reduce((sum, sale) => {
+      if (sale.paymentStatus === "full_return") {
+        return sum + parseFloat(sale.totalAmount);
+      }
       return sum + parseFloat(sale.amountPaid);
     }, 0);
   }, [filteredSales]);
