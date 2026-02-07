@@ -1,0 +1,670 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* LIGHT MODE */
+:root {
+  --button-outline: rgba(0,0,0, .10);
+  --badge-outline: rgba(0,0,0, .05);
+
+  /* Automatic computation of border around primary / danger buttons */
+  --opaque-button-border-intensity: -8; /* In terms of percentages */
+
+  /* Backgrounds applied on top of other backgrounds when hovered/active */
+  --elevate-1: rgba(0,0,0, .03);
+  --elevate-2: rgba(0,0,0, .08);
+
+  --background: 210 5% 98%;
+
+  --foreground: 210 6% 12%;
+
+  --border: 210 6% 88%;
+
+  --card: 210 5% 96%;
+
+  --card-foreground: 210 6% 12%;
+
+  --card-border: 210 6% 90%;
+
+  --sidebar: 210 5% 94%;
+
+  --sidebar-foreground: 210 6% 12%;
+
+  --sidebar-border: 210 6% 86%;
+
+  --sidebar-primary: 217 91% 48%;
+
+  --sidebar-primary-foreground: 210 5% 98%;
+
+  --sidebar-accent: 210 8% 88%;
+
+  --sidebar-accent-foreground: 210 6% 18%;
+
+  --sidebar-ring: 217 91% 48%;
+
+  --popover: 210 5% 92%;
+
+  --popover-foreground: 210 6% 12%;
+
+  --popover-border: 210 6% 84%;
+
+  --primary: 217 91% 48%;
+
+  --primary-foreground: 210 5% 98%;
+
+  --secondary: 210 6% 86%;
+
+  --secondary-foreground: 210 6% 18%;
+
+  --muted: 210 8% 90%;
+
+  --muted-foreground: 210 6% 40%;
+
+  --accent: 210 12% 88%;
+
+  --accent-foreground: 210 6% 18%;
+
+  --destructive: 0 84% 42%;
+
+  --destructive-foreground: 0 5% 98%;
+
+  --input: 210 8% 75%;
+  --ring: 217 91% 48%;
+  --chart-1: 217 91% 48%;
+  --chart-2: 175 72% 38%;
+  --chart-3: 280 65% 45%;
+  --chart-4: 40 88% 48%;
+  --chart-5: 335 78% 42%;
+
+  --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-serif: Georgia, serif;
+  --font-mono: "JetBrains Mono", "SF Mono", Monaco, Consolas, monospace;
+  --radius: .5rem; /* 8px */
+  --shadow-2xs: 0px 1px 0px 0px hsl(210 10% 10% / 0.02);
+  --shadow-xs: 0px 1px 2px 0px hsl(210 10% 10% / 0.04);
+  --shadow-sm: 0px 1px 3px 0px hsl(210 10% 10% / 0.05), 0px 1px 2px -1px hsl(210 10% 10% / 0.03);
+  --shadow: 0px 2px 4px -1px hsl(210 10% 10% / 0.06), 0px 4px 6px -1px hsl(210 10% 10% / 0.04);
+  --shadow-md: 0px 4px 6px -1px hsl(210 10% 10% / 0.07), 0px 2px 4px -2px hsl(210 10% 10% / 0.05);
+  --shadow-lg: 0px 10px 15px -3px hsl(210 10% 10% / 0.08), 0px 4px 6px -4px hsl(210 10% 10% / 0.05);
+  --shadow-xl: 0px 20px 25px -5px hsl(210 10% 10% / 0.09), 0px 8px 10px -6px hsl(210 10% 10% / 0.04);
+  --shadow-2xl: 0px 25px 50px -12px hsl(210 10% 10% / 0.15);
+  --tracking-normal: -0.011em;
+  --spacing: 0.25rem;
+
+  /* Automatically computed borders - intensity can be controlled by the user by the --opaque-button-border-intensity setting */
+
+  /* Fallback for older browsers */
+  --sidebar-primary-border: hsl(var(--sidebar-primary));
+  --sidebar-primary-border: hsl(from hsl(var(--sidebar-primary)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+
+  /* Fallback for older browsers */
+  --sidebar-accent-border: hsl(var(--sidebar-accent));
+  --sidebar-accent-border: hsl(from hsl(var(--sidebar-accent)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+
+  /* Fallback for older browsers */
+  --primary-border: hsl(var(--primary));
+  --primary-border: hsl(from hsl(var(--primary)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+
+  /* Fallback for older browsers */
+  --secondary-border: hsl(var(--secondary));
+  --secondary-border: hsl(from hsl(var(--secondary)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+
+  /* Fallback for older browsers */
+  --muted-border: hsl(var(--muted));
+  --muted-border: hsl(from hsl(var(--muted)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+
+  /* Fallback for older browsers */
+  --accent-border: hsl(var(--accent));
+  --accent-border: hsl(from hsl(var(--accent)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+
+  /* Fallback for older browsers */
+  --destructive-border: hsl(var(--destructive));
+  --destructive-border: hsl(from hsl(var(--destructive)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+}
+
+.dark {
+  --button-outline: rgba(255,255,255, .10);
+  --badge-outline: rgba(255,255,255, .05);
+
+  --opaque-button-border-intensity: 9;  /* In terms of percentages */
+
+  /* Backgrounds applied on top of other backgrounds when hovered/active */
+  --elevate-1: rgba(255,255,255, .04);
+  --elevate-2: rgba(255,255,255, .09);
+
+  --background: 210 5% 8%;
+
+  --foreground: 210 5% 92%;
+
+  --border: 210 5% 18%;
+
+  --card: 210 5% 11%;
+
+  --card-foreground: 210 5% 92%;
+
+  --card-border: 210 5% 16%;
+
+  --sidebar: 210 5% 13%;
+
+  --sidebar-foreground: 210 5% 92%;
+
+  --sidebar-border: 210 5% 19%;
+
+  --sidebar-primary: 217 91% 52%;
+
+  --sidebar-primary-foreground: 210 5% 98%;
+
+  --sidebar-accent: 210 8% 20%;
+
+  --sidebar-accent-foreground: 210 5% 92%;
+
+  --sidebar-ring: 217 91% 52%;
+
+  --popover: 210 5% 15%;
+
+  --popover-foreground: 210 5% 92%;
+
+  --popover-border: 210 5% 21%;
+
+  --primary: 217 91% 52%;
+
+  --primary-foreground: 210 5% 98%;
+
+  --secondary: 210 6% 22%;
+
+  --secondary-foreground: 210 5% 92%;
+
+  --muted: 210 8% 18%;
+
+  --muted-foreground: 210 5% 65%;
+
+  --accent: 210 12% 20%;
+
+  --accent-foreground: 210 5% 92%;
+
+  --destructive: 0 84% 45%;
+
+  --destructive-foreground: 0 5% 98%;
+
+  --input: 210 8% 28%;
+  --ring: 217 91% 52%;
+  --chart-1: 217 91% 60%;
+  --chart-2: 175 72% 52%;
+  --chart-3: 280 65% 62%;
+  --chart-4: 40 88% 58%;
+  --chart-5: 335 78% 58%;
+
+  --shadow-2xs: 0px 1px 0px 0px hsl(210 10% 0% / 0.15);
+  --shadow-xs: 0px 1px 2px 0px hsl(210 10% 0% / 0.25);
+  --shadow-sm: 0px 1px 3px 0px hsl(210 10% 0% / 0.30), 0px 1px 2px -1px hsl(210 10% 0% / 0.20);
+  --shadow: 0px 2px 4px -1px hsl(210 10% 0% / 0.35), 0px 4px 6px -1px hsl(210 10% 0% / 0.25);
+  --shadow-md: 0px 4px 6px -1px hsl(210 10% 0% / 0.40), 0px 2px 4px -2px hsl(210 10% 0% / 0.30);
+  --shadow-lg: 0px 10px 15px -3px hsl(210 10% 0% / 0.45), 0px 4px 6px -4px hsl(210 10% 0% / 0.30);
+  --shadow-xl: 0px 20px 25px -5px hsl(210 10% 0% / 0.50), 0px 8px 10px -6px hsl(210 10% 0% / 0.25);
+  --shadow-2xl: 0px 25px 50px -12px hsl(210 10% 0% / 0.60);
+
+  /* Fallback for older browsers */
+  --sidebar-primary-border: hsl(var(--sidebar-primary));
+  --sidebar-primary-border: hsl(from hsl(var(--sidebar-primary)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+
+  /* Fallback for older browsers */
+  --sidebar-accent-border: hsl(var(--sidebar-accent));
+  --sidebar-accent-border: hsl(from hsl(var(--sidebar-accent)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+
+  /* Fallback for older browsers */
+  --primary-border: hsl(var(--primary));
+  --primary-border: hsl(from hsl(var(--primary)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+
+  /* Fallback for older browsers */
+  --secondary-border: hsl(var(--secondary));
+  --secondary-border: hsl(from hsl(var(--secondary)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+
+  /* Fallback for older browsers */
+  --muted-border: hsl(var(--muted));
+  --muted-border: hsl(from hsl(var(--muted)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+
+  /* Fallback for older browsers */
+  --accent-border: hsl(var(--accent));
+  --accent-border: hsl(from hsl(var(--accent)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+
+  /* Fallback for older browsers */
+  --destructive-border: hsl(var(--destructive));
+  --destructive-border: hsl(from hsl(var(--destructive)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply font-sans antialiased bg-background text-foreground;
+  }
+}
+
+/* ========================================
+   GLASSMORPHISM THEME SYSTEM
+   ======================================== */
+
+/* Glass Theme Variables - Light Mode */
+:root {
+  --glass-bg: rgba(255, 255, 255, 0.65);
+  --glass-bg-hover: rgba(255, 255, 255, 0.8);
+  --glass-bg-strong: rgba(255, 255, 255, 0.85);
+  --glass-border: rgba(255, 255, 255, 0.3);
+  --glass-border-strong: rgba(255, 255, 255, 0.5);
+  --glass-shadow: 0 4px 24px -4px rgba(0, 0, 0, 0.08), 0 2px 8px -2px rgba(0, 0, 0, 0.04);
+  --glass-shadow-lg: 0 8px 32px -8px rgba(0, 0, 0, 0.12), 0 4px 16px -4px rgba(0, 0, 0, 0.06);
+  --glass-shadow-xl: 0 16px 48px -12px rgba(0, 0, 0, 0.16), 0 8px 24px -8px rgba(0, 0, 0, 0.08);
+  --glass-glow: 0 0 0 1px rgba(255, 255, 255, 0.15) inset;
+  --page-gradient-from: 248 250 252;
+  --page-gradient-via: 255 255 255;
+  --page-gradient-to: 241 245 249;
+}
+
+/* Glass Theme Variables - Dark Mode */
+.dark {
+  --glass-bg: rgba(24, 24, 27, 0.65);
+  --glass-bg-hover: rgba(24, 24, 27, 0.8);
+  --glass-bg-strong: rgba(24, 24, 27, 0.85);
+  --glass-border: rgba(63, 63, 70, 0.5);
+  --glass-border-strong: rgba(82, 82, 91, 0.6);
+  --glass-shadow: 0 4px 24px -4px rgba(0, 0, 0, 0.4), 0 2px 8px -2px rgba(0, 0, 0, 0.3);
+  --glass-shadow-lg: 0 8px 32px -8px rgba(0, 0, 0, 0.5), 0 4px 16px -4px rgba(0, 0, 0, 0.35);
+  --glass-shadow-xl: 0 16px 48px -12px rgba(0, 0, 0, 0.6), 0 8px 24px -8px rgba(0, 0, 0, 0.4);
+  --glass-glow: 0 0 0 1px rgba(255, 255, 255, 0.05) inset;
+  --page-gradient-from: 9 9 11;
+  --page-gradient-via: 24 24 27;
+  --page-gradient-to: 9 9 11;
+}
+
+@layer components {
+  /* Page Background Gradient */
+  .glass-page {
+    @apply min-h-screen;
+    background: linear-gradient(
+      135deg,
+      rgb(var(--page-gradient-from)) 0%,
+      rgb(var(--page-gradient-via)) 50%,
+      rgb(var(--page-gradient-to)) 100%
+    );
+  }
+
+  /* Glass Surface - Main Container */
+  .glass-surface {
+    background: var(--glass-bg);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-shadow), var(--glass-glow);
+    @apply rounded-xl;
+  }
+
+  .glass-surface-hover {
+    background: var(--glass-bg);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-shadow), var(--glass-glow);
+    @apply rounded-xl transition-all duration-200;
+  }
+
+  .glass-surface-hover:hover {
+    background: var(--glass-bg-hover);
+    box-shadow: var(--glass-shadow-lg), var(--glass-glow);
+  }
+
+  /* Glass Card - Elevated Cards */
+  .glass-card {
+    background: var(--glass-bg-strong);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid var(--glass-border-strong);
+    box-shadow: var(--glass-shadow-lg), var(--glass-glow);
+    @apply rounded-xl;
+  }
+
+  .glass-card-hover {
+    background: var(--glass-bg-strong);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid var(--glass-border-strong);
+    box-shadow: var(--glass-shadow-lg), var(--glass-glow);
+    @apply rounded-xl transition-all duration-200;
+  }
+
+  .glass-card-hover:hover {
+    box-shadow: var(--glass-shadow-xl), var(--glass-glow);
+    transform: translateY(-1px);
+  }
+
+  /* Glass Input Fields */
+  .glass-input {
+    @apply rounded-lg;
+    background: rgba(255, 255, 255, 0.5);
+    border: 1px solid var(--glass-border);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+
+  .dark .glass-input {
+    background: rgba(39, 39, 42, 0.5);
+  }
+
+  /* Glass Metrics - Small stat cards */
+  .glass-metric {
+    background: var(--glass-bg);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-shadow), var(--glass-glow);
+    @apply rounded-xl p-4;
+  }
+
+  /* Glass Toolbar - Filter/Action bars */
+  .glass-toolbar {
+    background: var(--glass-bg);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-shadow);
+    @apply rounded-xl p-3;
+  }
+
+  /* Glass Footer - Summary bars */
+  .glass-footer {
+    background: rgba(255, 255, 255, 0.4);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--glass-border);
+    @apply rounded-xl px-4 py-3;
+  }
+
+  .dark .glass-footer {
+    background: rgba(24, 24, 27, 0.4);
+  }
+
+  /* Glass Dialog */
+  .glass-dialog {
+    background: var(--glass-bg-strong);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-shadow-xl);
+  }
+
+  /* Status Badge Styles */
+  .status-paid {
+    @apply inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium;
+    background: rgba(16, 185, 129, 0.1);
+    color: rgb(5, 150, 105);
+  }
+
+  .dark .status-paid {
+    background: rgba(16, 185, 129, 0.15);
+    color: rgb(52, 211, 153);
+  }
+
+  .status-partial {
+    @apply inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium;
+    background: rgba(245, 158, 11, 0.1);
+    color: rgb(180, 83, 9);
+  }
+
+  .dark .status-partial {
+    background: rgba(245, 158, 11, 0.15);
+    color: rgb(251, 191, 36);
+  }
+
+  .status-unpaid {
+    @apply inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium;
+    background: rgba(239, 68, 68, 0.1);
+    color: rgb(185, 28, 28);
+  }
+
+  .dark .status-unpaid {
+    background: rgba(239, 68, 68, 0.15);
+    color: rgb(248, 113, 113);
+  }
+
+  .status-return {
+    @apply inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium;
+    background: rgba(249, 115, 22, 0.1);
+    color: rgb(194, 65, 12);
+  }
+
+  .dark .status-return {
+    background: rgba(249, 115, 22, 0.15);
+    color: rgb(251, 146, 60);
+  }
+
+  /* Metric Icon Containers */
+  .metric-icon {
+    @apply flex items-center justify-center w-8 h-8 rounded-lg;
+  }
+
+  .metric-icon-blue {
+    @apply metric-icon;
+    background: rgba(59, 130, 246, 0.1);
+    color: rgb(37, 99, 235);
+  }
+
+  .dark .metric-icon-blue {
+    background: rgba(59, 130, 246, 0.15);
+    color: rgb(96, 165, 250);
+  }
+
+  .metric-icon-green {
+    @apply metric-icon;
+    background: rgba(16, 185, 129, 0.1);
+    color: rgb(5, 150, 105);
+  }
+
+  .dark .metric-icon-green {
+    background: rgba(16, 185, 129, 0.15);
+    color: rgb(52, 211, 153);
+  }
+
+  .metric-icon-red {
+    @apply metric-icon;
+    background: rgba(239, 68, 68, 0.1);
+    color: rgb(185, 28, 28);
+  }
+
+  .dark .metric-icon-red {
+    background: rgba(239, 68, 68, 0.15);
+    color: rgb(248, 113, 113);
+  }
+
+  .metric-icon-amber {
+    @apply metric-icon;
+    background: rgba(245, 158, 11, 0.1);
+    color: rgb(180, 83, 9);
+  }
+
+  .dark .metric-icon-amber {
+    background: rgba(245, 158, 11, 0.15);
+    color: rgb(251, 191, 36);
+  }
+
+  .metric-icon-purple {
+    @apply metric-icon;
+    background: rgba(139, 92, 246, 0.1);
+    color: rgb(109, 40, 217);
+  }
+
+  .dark .metric-icon-purple {
+    background: rgba(139, 92, 246, 0.15);
+    color: rgb(167, 139, 250);
+  }
+
+  .metric-icon-orange {
+    @apply metric-icon;
+    background: rgba(249, 115, 22, 0.1);
+    color: rgb(194, 65, 12);
+  }
+
+  .dark .metric-icon-orange {
+    background: rgba(249, 115, 22, 0.15);
+    color: rgb(251, 146, 60);
+  }
+
+  /* Glass Tabs - Tab Navigation */
+  .glass-tabs-list {
+    background: var(--glass-bg);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-shadow), var(--glass-glow);
+    @apply p-1 rounded-xl;
+  }
+
+  .glass-tab {
+    @apply flex items-center gap-2 whitespace-nowrap transition-all duration-200 rounded-lg px-3 py-2;
+    color: hsl(var(--muted-foreground));
+    background: transparent;
+  }
+
+  .glass-tab:hover:not([data-state="active"]) {
+    background: hsl(var(--muted) / 0.5);
+  }
+
+  .glass-tab[data-state="active"] {
+    background: hsl(var(--background));
+    color: hsl(var(--foreground));
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.06);
+    font-weight: 500;
+  }
+
+  .dark .glass-tab[data-state="active"] {
+    background: hsl(var(--card));
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2), 0 1px 2px rgba(0, 0, 0, 0.15);
+  }
+
+  /* Glass Table Container */
+  .glass-table {
+    background: var(--glass-bg);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-shadow);
+    @apply rounded-xl overflow-hidden;
+  }
+}
+
+/**
+ * Using the elevate system.
+ * Automatic contrast adjustment.
+ *
+ * <element className="hover-elevate" />
+ * <element className="active-elevate-2" />
+ *
+ * // Using the tailwind utility when a data attribute is "on"
+ * <element className="toggle-elevate data-[state=on]:toggle-elevated" />
+ * // Or manually controlling the toggle state
+ * <element className="toggle-elevate toggle-elevated" />
+ *
+ * Elevation systems have to handle many states.
+ * - not-hovered, vs. hovered vs. active  (three mutually exclusive states)
+ * - toggled or not
+ * - focused or not (this is not handled with these utilities)
+ *
+ * Even without handling focused or not, this is six possible combinations that
+ * need to be distinguished from eachother visually.
+ */
+@layer utilities {
+
+  /* Hide ugly search cancel button in Chrome until we can style it properly */
+  input[type="search"]::-webkit-search-cancel-button {
+    @apply hidden;
+  }
+
+  /* Placeholder styling for contentEditable div */
+  [contenteditable][data-placeholder]:empty::before {
+    content: attr(data-placeholder);
+    color: hsl(var(--muted-foreground));
+    pointer-events: none;
+  }
+
+  /* .no-default-hover-elevate/no-default-active-elevate is an escape hatch so consumers of
+   * buttons/badges can remove the automatic brightness adjustment on interactions
+   * and program their own. */
+  .no-default-hover-elevate {}
+
+  .no-default-active-elevate {}
+
+
+  /**
+   * Toggleable backgrounds go behind the content. Hoverable/active goes on top.
+   * This way they can stack/compound. Both will overlap the parent's borders!
+   * So borders will be automatically adjusted both on toggle, and hover/active,
+   * and they will be compounded.
+   */
+  .toggle-elevate::before,
+  .toggle-elevate-2::before {
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    inset: 0px;
+    border-radius: inherit;
+    z-index: -1;
+  }
+
+  .toggle-elevate.toggle-elevated::before {
+    background-color: var(--elevate-2);
+  }
+
+  /* If there's a 1px border, adjust the inset so that it covers that parent's border */
+  .border.toggle-elevate::before {
+    inset: -1px;
+  }
+
+  /* Does not work on elements with overflow:hidden! */
+  .hover-elevate:not(.no-default-hover-elevate),
+  .active-elevate:not(.no-default-active-elevate),
+  .hover-elevate-2:not(.no-default-hover-elevate),
+  .active-elevate-2:not(.no-default-active-elevate) {
+    position: relative;
+    z-index: 0;
+  }
+
+  .hover-elevate:not(.no-default-hover-elevate)::after,
+  .active-elevate:not(.no-default-active-elevate)::after,
+  .hover-elevate-2:not(.no-default-hover-elevate)::after,
+  .active-elevate-2:not(.no-default-active-elevate)::after {
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    inset: 0px;
+    border-radius: inherit;
+    z-index: 999;
+  }
+
+  .hover-elevate:hover:not(.no-default-hover-elevate)::after,
+  .active-elevate:active:not(.no-default-active-elevate)::after {
+    background-color: var(--elevate-1);
+  }
+
+  .hover-elevate-2:hover:not(.no-default-hover-elevate)::after,
+  .active-elevate-2:active:not(.no-default-active-elevate)::after {
+    background-color: var(--elevate-2);
+  }
+
+  /* If there's a 1px border, adjust the inset so that it covers that parent's border */
+  .border.hover-elevate:not(.no-hover-interaction-elevate)::after,
+  .border.active-elevate:not(.no-active-interaction-elevate)::after,
+  .border.hover-elevate-2:not(.no-hover-interaction-elevate)::after,
+  .border.active-elevate-2:not(.no-active-interaction-elevate)::after,
+  .border.hover-elevate:not(.no-hover-interaction-elevate)::after {
+    inset: -1px;
+  }
+
+  /* Hide scrollbar utility */
+  .scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+}
