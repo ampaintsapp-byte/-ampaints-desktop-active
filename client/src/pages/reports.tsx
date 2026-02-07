@@ -432,26 +432,25 @@ export default function Reports() {
     return refundMethodBreakdown.creditRefunds + refundMethodBreakdown.bankTransferRefunds;
   }, [refundMethodBreakdown.creditRefunds, refundMethodBreakdown.bankTransferRefunds]);
 
-  // Cash refunds only for sales in the filtered date range.
-  // Previously, refundMethodBreakdown.cashRefunds was used which filtered returns by return date,
-  // but initialPaymentsForNewSales uses sales filtered by sale date. This mismatch caused
-  // incorrect Cash in Hand when a bill was created on one day and returned on another day.
-  // Now we use filteredSalesReturns (returns for sales in the date range) to ensure consistency.
-  const cashRefundsForFilteredSales = useMemo(() => {
-    const cashReturnTransactions = filteredSalesReturns.filter((ret) => ret.refundMethod === "cash");
+  // Cash refunds processed in the filtered date range (by return date).
+  // This uses filteredReturns (returns created in the date range) because cash physically
+  // leaves the register on the day the refund is processed, regardless of when the original
+  // sale was created. For example, if a sale was on Day 1 and a cash refund is given on Day 7,
+  // the Day 7 report must show that cash refund to accurately reflect cash in hand.
+  const cashRefundsInRange = useMemo(() => {
     return {
-      amount: cashReturnTransactions.reduce((sum, ret) => sum + parseFloat(ret.totalRefund || "0"), 0),
-      count: cashReturnTransactions.length
+      amount: refundMethodBreakdown.cashRefunds,
+      count: refundMethodBreakdown.cashCount
     };
-  }, [filteredSalesReturns]);
+  }, [refundMethodBreakdown.cashRefunds, refundMethodBreakdown.cashCount]);
 
-  // Store Cash Balance = Initial payments at POS + Recovery in range - ONLY CASH REFUNDS for sales in range
+  // Store Cash Balance = Initial payments at POS + Recovery in range - Cash Refunds processed today
   // Credit refunds don't affect cash in hand (they reduce customer balance)
-  // We use cashRefundsForFilteredSales to ensure we only subtract refunds for sales
-  // whose initial payment is counted in initialPaymentsForNewSales
+  // Cash refunds are based on return date (filteredReturns) since cash leaves the register
+  // on the day the refund is given, even if the original sale was from a different day.
   const storeCashBalance = useMemo(() => {
-    return initialPaymentsForNewSales + recoveryInRange - cashRefundsForFilteredSales.amount;
-  }, [initialPaymentsForNewSales, recoveryInRange, cashRefundsForFilteredSales.amount]);
+    return initialPaymentsForNewSales + recoveryInRange - cashRefundsInRange.amount;
+  }, [initialPaymentsForNewSales, recoveryInRange, cashRefundsInRange.amount]);
 
   const filteredSalesOutstanding = useMemo(() => {
     // Outstanding = Sales Total - Paid - Return Credits (only returns for filtered sales)
@@ -1111,10 +1110,10 @@ export default function Reports() {
                       <span className="text-sm font-medium text-slate-600 dark:text-slate-400">Returns</span>
                     </div>
                     <div className="text-2xl font-bold text-amber-600 dark:text-amber-400 tabular-nums">
-                      Rs. {Math.round(filteredSalesReturnCredits).toLocaleString("en-IN")}
+                      Rs. {Math.round(filteredReturnsTotal).toLocaleString("en-IN")}
                     </div>
                     <div className="text-xs text-slate-500 dark:text-slate-400 mt-1.5">
-                      {filteredSalesReturns.length} returns on these bills
+                      {filteredReturns.length} returns in this period
                     </div>
                   </CardContent>
                 </Card>
@@ -1160,9 +1159,9 @@ export default function Reports() {
                       <div>
                         <div className="text-xs text-slate-500 dark:text-slate-400 mb-1">Cash Refunds</div>
                         <div className="text-lg font-semibold text-rose-600 dark:text-rose-400 tabular-nums">
-                          -Rs. {Math.round(cashRefundsForFilteredSales.amount).toLocaleString("en-IN")}
+                          -Rs. {Math.round(cashRefundsInRange.amount).toLocaleString("en-IN")}
                         </div>
-                        <div className="text-xs text-slate-400 mt-1">{cashRefundsForFilteredSales.count} cash returns</div>
+                        <div className="text-xs text-slate-400 mt-1">{cashRefundsInRange.count} cash returns</div>
                       </div>
                       <div>
                         <div className="text-xs text-slate-500 dark:text-slate-400 mb-1">Credited to Accounts</div>
