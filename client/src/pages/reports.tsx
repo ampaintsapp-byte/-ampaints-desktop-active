@@ -330,18 +330,6 @@ export default function Reports() {
     return filteredSales.reduce((sum, sale) => sum + parseFloat(sale.totalAmount), 0);
   }, [filteredSales]);
 
-  const filteredSalesPaid = useMemo(() => {
-    return filteredSales.reduce((sum, sale) => sum + parseFloat(sale.amountPaid), 0);
-  }, [filteredSales]);
-
-  const filteredPaymentsTotal = useMemo(() => {
-    return filteredPayments.reduce((sum, payment) => sum + parseFloat(payment.amount), 0);
-  }, [filteredPayments]);
-
-  const filteredReturnsTotal = useMemo(() => {
-    return filteredReturns.reduce((sum, ret) => sum + parseFloat(ret.totalRefund || "0"), 0);
-  }, [filteredReturns]);
-
   // Returns specifically tied to filtered sales (for accurate outstanding calculation)
   // This ensures we only subtract return credits for sales in our filtered range
   const filteredSalesReturns = useMemo(() => {
@@ -352,6 +340,37 @@ export default function Reports() {
   const filteredSalesReturnCredits = useMemo(() => {
     return filteredSalesReturns.reduce((sum, ret) => sum + parseFloat(ret.totalRefund || "0"), 0);
   }, [filteredSalesReturns]);
+
+  const filteredSalesPaid = useMemo(() => {
+    // For full-return sales, amountPaid is set to "0" by the server.
+    // We must restore the original amountPaid (from return records) so that
+    // the "New Sales" calculation is not double-deducted (once via reduced amountPaid
+    // and again via refund subtraction).
+    const fullReturnRefundsBySaleId = new Map<string, number>();
+    for (const ret of filteredSalesReturns) {
+      if (ret.saleId) {
+        fullReturnRefundsBySaleId.set(
+          ret.saleId,
+          (fullReturnRefundsBySaleId.get(ret.saleId) || 0) + parseFloat(ret.totalRefund || "0")
+        );
+      }
+    }
+    return filteredSales.reduce((sum, sale) => {
+      if (sale.paymentStatus === "full_return") {
+        // Restore original amountPaid from return records to prevent double-deduction
+        return sum + (fullReturnRefundsBySaleId.get(sale.id) || 0);
+      }
+      return sum + parseFloat(sale.amountPaid);
+    }, 0);
+  }, [filteredSales, filteredSalesReturns]);
+
+  const filteredPaymentsTotal = useMemo(() => {
+    return filteredPayments.reduce((sum, payment) => sum + parseFloat(payment.amount), 0);
+  }, [filteredPayments]);
+
+  const filteredReturnsTotal = useMemo(() => {
+    return filteredReturns.reduce((sum, ret) => sum + parseFloat(ret.totalRefund || "0"), 0);
+  }, [filteredReturns]);
 
   // Store Cash Balance Calculation - TRUE CASH FLOW METHOD
   // Goal: Calculate actual cash received during the date range
