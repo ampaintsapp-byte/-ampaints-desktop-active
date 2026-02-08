@@ -1135,7 +1135,7 @@ export default function Reports() {
                   
                   {/* Simple Breakdown */}
                   <div className="mt-4 pt-4 border-t border-emerald-200/50 dark:border-emerald-800/50">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 text-center">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
                       <div>
                         <div className="text-xs text-slate-500 dark:text-slate-400 mb-1">New Sales</div>
                         <div className="text-lg font-semibold text-blue-600 dark:text-blue-400 tabular-nums">
@@ -1155,18 +1155,13 @@ export default function Reports() {
                         </div>
                         <div className="text-xs text-slate-400 mt-1">{cashRefundsInRange.count} cash returns</div>
                       </div>
-                      <div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400 mb-1">Credited to Accounts</div>
-                        <div className="text-lg font-semibold text-amber-600 dark:text-amber-400 tabular-nums">
-                          -Rs. {Math.round(creditedRefundsTotal).toLocaleString("en-IN")}
-                        </div>
-                        <div className="text-xs text-slate-400 mt-1">{refundMethodBreakdown.creditCount + refundMethodBreakdown.bankTransferCount} credited</div>
-                      </div>
                     </div>
                   </div>
-                  <div className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-                    Note: "Credited to Accounts" is recorded for customer/account credits and does not reduce cash in hand.
-                  </div>
+                  {creditedRefundsTotal > 0 && (
+                    <div className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                      Note: {refundMethodBreakdown.creditCount + refundMethodBreakdown.bankTransferCount} return(s) worth Rs. {Math.round(creditedRefundsTotal).toLocaleString("en-IN")} were credited to customer accounts and are not included in Cash in Hand.
+                    </div>
+                  )}
                 </CardContent>
               </Card>
 
