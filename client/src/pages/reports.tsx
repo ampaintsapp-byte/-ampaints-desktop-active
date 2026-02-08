@@ -333,6 +333,17 @@ export default function Reports() {
     return filteredSales.reduce((sum, sale) => sum + parseFloat(sale.totalAmount), 0);
   }, [filteredSales]);
 
+  // Pre-compute return credits per sale for O(n+m) outstanding calculations
+  const returnCreditsBySaleId = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const ret of returns) {
+      if (ret.saleId) {
+        map.set(ret.saleId, (map.get(ret.saleId) || 0) + parseFloat(ret.totalRefund || "0"));
+      }
+    }
+    return map;
+  }, [returns]);
+
   const filteredSalesPaid = useMemo(() => {
     // Sum of amountPaid for all sales.
     // For full_return sales, use amountPaid as stored (preserved by backend).
@@ -439,13 +450,11 @@ export default function Reports() {
       if (sale.paymentStatus === "full_return") {
         return sum; // Fully returned = 0 outstanding
       }
-      const saleReturns = returns
-        .filter(ret => ret.saleId === sale.id)
-        .reduce((s, ret) => s + parseFloat(ret.totalRefund || "0"), 0);
-      const outstanding = parseFloat(sale.totalAmount) - parseFloat(sale.amountPaid) - saleReturns;
+      const saleReturnCredits = returnCreditsBySaleId.get(sale.id) || 0;
+      const outstanding = parseFloat(sale.totalAmount) - parseFloat(sale.amountPaid) - saleReturnCredits;
       return sum + Math.max(0, outstanding);
     }, 0);
-  }, [filteredSales, returns]);
+  }, [filteredSales, returnCreditsBySaleId]);
 
   const unpaidSalesTotal = useMemo(() => {
     return unpaidSales.reduce((sum, sale) => sum + parseFloat(sale.totalAmount), 0);
@@ -459,13 +468,11 @@ export default function Reports() {
     // Calculate outstanding per unpaid sale to avoid cross-sale contamination
     // unpaidSales already excludes full_return and paid sales
     return unpaidSales.reduce((sum, sale) => {
-      const saleReturns = returns
-        .filter(ret => ret.saleId === sale.id)
-        .reduce((s, ret) => s + parseFloat(ret.totalRefund || "0"), 0);
-      const outstanding = parseFloat(sale.totalAmount) - parseFloat(sale.amountPaid) - saleReturns;
+      const saleReturnCredits = returnCreditsBySaleId.get(sale.id) || 0;
+      const outstanding = parseFloat(sale.totalAmount) - parseFloat(sale.amountPaid) - saleReturnCredits;
       return sum + Math.max(0, outstanding);
     }, 0);
-  }, [unpaidSales, returns]);
+  }, [unpaidSales, returnCreditsBySaleId]);
 
   const stats = useMemo(() => {
     const totalSalesAmount = allSales.reduce((sum, sale) => sum + parseFloat(sale.totalAmount), 0);
@@ -480,10 +487,8 @@ export default function Reports() {
       if (sale.paymentStatus === "full_return") {
         return sum; // Fully returned = 0 outstanding
       }
-      const saleReturns = returns
-        .filter(ret => ret.saleId === sale.id)
-        .reduce((s, ret) => s + parseFloat(ret.totalRefund || "0"), 0);
-      const outstanding = parseFloat(sale.totalAmount) - parseFloat(sale.amountPaid) - saleReturns;
+      const saleReturnCredits = returnCreditsBySaleId.get(sale.id) || 0;
+      const outstanding = parseFloat(sale.totalAmount) - parseFloat(sale.amountPaid) - saleReturnCredits;
       return sum + Math.max(0, outstanding);
     }, 0);
     
@@ -506,7 +511,7 @@ export default function Reports() {
       totalPaymentRecords: paymentHistory.length,
       uniqueCustomers,
     };
-  }, [allSales, paymentHistory, returns]);
+  }, [allSales, paymentHistory, returns, returnCreditsBySaleId]);
 
   // Total collected for filtered sales = amountPaid (already includes initial + recovery payments)
   // This matches Customer Statement logic where totalPaid = sum of all sale.amountPaid
