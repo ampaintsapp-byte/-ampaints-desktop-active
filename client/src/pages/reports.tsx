@@ -345,12 +345,22 @@ export default function Reports() {
   }, [returns]);
 
   const filteredSalesPaid = useMemo(() => {
-    // Sum of amountPaid for all sales.
-    // For full_return sales, use amountPaid as stored (preserved by backend).
-    // The return refund is separately tracked and subtracted where needed.
+    // Sum of amountPaid for active sales only (exclude full_return).
+    // full_return sales had their money refunded, so they should not count as "collected".
+    // This ensures Collected card accurately reflects money retained by the business.
     return filteredSales.reduce((sum, sale) => {
+      if (sale.paymentStatus === "full_return") {
+        return sum; // Refunded — not collected
+      }
       return sum + parseFloat(sale.amountPaid);
     }, 0);
+  }, [filteredSales]);
+
+  // Gross cash received from ALL sales (including full_return) — needed for Cash in Hand.
+  // Even though a sale was later returned, the cash WAS physically received at the register.
+  // The cash refund (if any) is separately subtracted in storeCashBalance.
+  const grossSalesCashReceived = useMemo(() => {
+    return filteredSales.reduce((sum, sale) => sum + parseFloat(sale.amountPaid), 0);
   }, [filteredSales]);
 
   const filteredPaymentsTotal = useMemo(() => {
@@ -386,10 +396,12 @@ export default function Reports() {
       .reduce((sum, payment) => sum + parseFloat(payment.amount), 0);
   }, [paymentHistory, filteredSaleIds]);
 
-  // Initial payments at POS for new sales = amountPaid - recovery payments for those sales
+  // Initial cash payments at POS for new sales = grossCashReceived - recovery payments
+  // Uses grossSalesCashReceived (includes full_return) because cash was physically received.
+  // The refund is separately handled in storeCashBalance via cashRefundsInRange.
   const initialPaymentsForNewSales = useMemo(() => {
-    return Math.max(0, filteredSalesPaid - recoveryForFilteredSales);
-  }, [filteredSalesPaid, recoveryForFilteredSales]);
+    return Math.max(0, grossSalesCashReceived - recoveryForFilteredSales);
+  }, [grossSalesCashReceived, recoveryForFilteredSales]);
 
   // Recovery payments received during the filter range (for any sale)
   const recoveryInRange = useMemo(() => {
@@ -476,7 +488,10 @@ export default function Reports() {
 
   const stats = useMemo(() => {
     const totalSalesAmount = allSales.reduce((sum, sale) => sum + parseFloat(sale.totalAmount), 0);
-    const totalPaidAmount = allSales.reduce((sum, sale) => sum + parseFloat(sale.amountPaid), 0);
+    const totalPaidAmount = allSales.reduce((sum, sale) => {
+      if (sale.paymentStatus === "full_return") return sum; // Refunded — not collected
+      return sum + parseFloat(sale.amountPaid);
+    }, 0);
     const totalRecoveryPayments = paymentHistory.reduce((sum, payment) => sum + parseFloat(payment.amount), 0);
     
     const totalReturnsAmount = returns.reduce((sum, ret) => sum + parseFloat(ret.totalRefund || "0"), 0);
@@ -1147,7 +1162,7 @@ export default function Reports() {
                   <div className="mt-4 pt-4 border-t border-emerald-200/50 dark:border-emerald-800/50">
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
                       <div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400 mb-1">New Sales</div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400 mb-1">Cash Sales</div>
                         <div className="text-lg font-semibold text-blue-600 dark:text-blue-400 tabular-nums">
                           +{Math.round(initialPaymentsForNewSales).toLocaleString("en-IN")}
                         </div>
@@ -1167,11 +1182,18 @@ export default function Reports() {
                       </div>
                     </div>
                   </div>
-                  {creditedRefundsTotal > 0 && (
-                    <div className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-                      Note: {refundMethodBreakdown.creditCount + refundMethodBreakdown.bankTransferCount} return(s) worth Rs. {Math.round(creditedRefundsTotal).toLocaleString("en-IN")} were credited to customer accounts and are not included in Cash in Hand.
-                    </div>
-                  )}
+                  {creditedRefundsTotal > 0 && (() => {
+                    const creditReturnCount = refundMethodBreakdown.creditCount + refundMethodBreakdown.bankTransferCount;
+                    return (
+                      <div className="mt-3 p-2.5 rounded-lg bg-blue-50/50 dark:bg-blue-900/10 border border-blue-100 dark:border-blue-900/30">
+                        <div className="flex items-center gap-2 text-xs text-blue-700 dark:text-blue-400">
+                          <CreditCard className="h-3.5 w-3.5" />
+                          <span className="font-medium">Credit to Account:</span>
+                          <span>Rs. {Math.round(creditedRefundsTotal).toLocaleString("en-IN")} ({creditReturnCount} return{creditReturnCount !== 1 ? 's' : ''} credited to customer accounts, not deducted from cash)</span>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </CardContent>
               </Card>
 
