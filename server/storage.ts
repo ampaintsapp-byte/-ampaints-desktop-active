@@ -3074,19 +3074,37 @@ export class DatabaseStorage implements IStorage {
 
         console.log("[Storage] Return created successfully:", returnRecord.id)
 
-        // If refund was issued as credit to customer account, adjust customer account balance
+        // Adjust customer account balance based on refund method and original sale payment status
         try {
           if ((returnData as any).refundMethod === "credit" && returnRecord.customerPhone) {
+            // Credit refund: reduce customer balance by the full refund amount
+            const refundAmount = Number(returnRecord.totalRefund || "0")
             const existingAccount = await this.getCustomerAccount(returnRecord.customerPhone)
             const prevBalance = Number(existingAccount?.current_balance || existingAccount?.currentBalance || 0)
-            const refundAmount = Number(returnRecord.totalRefund || "0")
             const newBalance = (prevBalance - refundAmount).toString()
             await this.updateCustomerBalance(returnRecord.customerPhone, newBalance)
             this.detectChanges("customer_accounts")
             console.log(`[Storage] Applied credit refund to customer ${returnRecord.customerPhone}: -${refundAmount}, newBalance=${newBalance}`)
+          } else if ((returnData as any).refundMethod === "cash" && returnData.saleId && returnRecord.customerPhone) {
+            // Cash refund on a bill that had outstanding balance:
+            // The customer's credit debt (unpaid portion) should be cleared since the bill is returned.
+            // Only the amountPaid portion is actually refunded as cash.
+            const [sale] = await db.select().from(sales).where(eq(sales.id, returnData.saleId))
+            if (sale) {
+              const outstandingAmount = Math.max(0, Number(sale.totalAmount) - Number(sale.amountPaid))
+              if (outstandingAmount > 0) {
+                // Clear the outstanding balance from customer's account
+                const existingAccount = await this.getCustomerAccount(returnRecord.customerPhone)
+                const prevBalance = Number(existingAccount?.current_balance || existingAccount?.currentBalance || 0)
+                const newBalance = (prevBalance - outstandingAmount).toString()
+                await this.updateCustomerBalance(returnRecord.customerPhone, newBalance)
+                this.detectChanges("customer_accounts")
+                console.log(`[Storage] Cash return on credit bill: cleared outstanding Rs.${outstandingAmount} from customer ${returnRecord.customerPhone}, newBalance=${newBalance}`)
+              }
+            }
           }
         } catch (err) {
-          console.error("[Storage] Error applying credit refund to customer account:", err)
+          console.error("[Storage] Error adjusting customer account for return:", err)
         }
         // AUTO-SYNC TRIGGER
         this.detectChanges("returns")

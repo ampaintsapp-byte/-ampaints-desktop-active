@@ -433,17 +433,53 @@ export default function Reports() {
     return refundMethodBreakdown.creditRefunds + refundMethodBreakdown.bankTransferRefunds;
   }, [refundMethodBreakdown.creditRefunds, refundMethodBreakdown.bankTransferRefunds]);
 
+  // Actual cash refunds — for cash refunds on credit/unpaid bills, only the amountPaid
+  // portion actually leaves the register. The unpaid portion is a credit adjustment.
+  // Example: Bill Rs.500 unpaid (amountPaid=0), cash return → actual cash out = Rs.0
+  // Example: Bill Rs.500 partial (amountPaid=200), cash return → actual cash out = Rs.200
+  // Example: Bill Rs.500 paid (amountPaid=500), cash return → actual cash out = Rs.500
+  const actualCashRefunds = useMemo(() => {
+    let totalActualCash = 0;
+    let totalCreditPortion = 0;
+    let cashCount = 0;
+    
+    for (const ret of filteredReturns) {
+      if (ret.refundMethod === "cash") {
+        const refundAmount = parseFloat(ret.totalRefund || "0");
+        cashCount++;
+        
+        if (ret.saleId && ret.sale) {
+          // Cap cash refund at what was actually paid on the original sale
+          const amountPaid = parseFloat(ret.sale.amountPaid || "0");
+          const actualCash = Math.min(refundAmount, amountPaid);
+          totalActualCash += actualCash;
+          totalCreditPortion += Math.max(0, refundAmount - actualCash);
+        } else {
+          // Quick return or no sale linked — full amount is cash
+          totalActualCash += refundAmount;
+        }
+      }
+    }
+    
+    return { amount: totalActualCash, creditPortion: totalCreditPortion, count: cashCount };
+  }, [filteredReturns]);
+
   // Cash refunds processed in the filtered date range (by return date).
-  // This uses filteredReturns (returns created in the date range) because cash physically
-  // leaves the register on the day the refund is processed, regardless of when the original
-  // sale was created. For example, if a sale was on Day 1 and a cash refund is given on Day 7,
-  // the Day 7 report must show that cash refund to accurately reflect cash in hand.
+  // Uses actualCashRefunds which caps cash at amountPaid for credit bills.
+  // The unpaid portion of a "cash return" on a credit bill is a credit adjustment,
+  // not actual cash leaving the register.
   const cashRefundsInRange = useMemo(() => {
     return {
-      amount: refundMethodBreakdown.cashRefunds,
-      count: refundMethodBreakdown.cashCount
+      amount: actualCashRefunds.amount,
+      count: actualCashRefunds.count
     };
-  }, [refundMethodBreakdown.cashRefunds, refundMethodBreakdown.cashCount]);
+  }, [actualCashRefunds.amount, actualCashRefunds.count]);
+
+  // When a "cash return" is done on a credit/unpaid bill, the unpaid portion
+  // is effectively a credit cleared (not cash). This tracks that amount.
+  const creditClearedOnCashReturns = useMemo(() => {
+    return actualCashRefunds.creditPortion;
+  }, [actualCashRefunds.creditPortion]);
 
   // Store Cash Balance = Initial payments at POS + Recovery in range - Cash Refunds processed today
   // Credit refunds don't affect cash in hand (they reduce customer balance)
@@ -1194,6 +1230,15 @@ export default function Reports() {
                       </div>
                     );
                   })()}
+                  {creditClearedOnCashReturns > 0 && (
+                    <div className="mt-2 p-2.5 rounded-lg bg-amber-50/50 dark:bg-amber-900/10 border border-amber-100 dark:border-amber-900/30">
+                      <div className="flex items-center gap-2 text-xs text-amber-700 dark:text-amber-400">
+                        <AlertCircle className="h-3.5 w-3.5" />
+                        <span className="font-medium">Credit Cleared:</span>
+                        <span>Rs. {Math.round(creditClearedOnCashReturns).toLocaleString("en-IN")} outstanding balance cleared on cash returns (no cash deducted)</span>
+                      </div>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
 
