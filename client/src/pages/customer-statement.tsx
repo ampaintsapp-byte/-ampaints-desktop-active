@@ -422,12 +422,13 @@ export default function CustomerStatement() {
     
     // Calculate outstanding per sale to avoid issues with full_return sales (like reports.tsx)
     // For full_return sales, outstanding should be 0
+    // Allow negative outstanding per sale to track credit balances correctly
     const totalOutstanding = roundNumber(allSales.reduce((sum, sale) => {
       if (sale.paymentStatus === "full_return") {
         return sum; // Fully returned = 0 outstanding
       }
       const saleReturns = getSaleReturns(sale.id)
-      const outstanding = safeParseFloat(sale.totalAmount) - getOriginalAmountPaid(sale) - saleReturns
+      const outstanding = roundNumber(safeParseFloat(sale.totalAmount) - getOriginalAmountPaid(sale) - saleReturns)
       return sum + outstanding
     }, 0))
     const hasCredit = totalOutstanding < 0
