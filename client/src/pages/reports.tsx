@@ -464,13 +464,13 @@ export default function Reports() {
         if (ret.saleId && ret.sale) {
           // Cap cash refund at what was actually paid on the original sale
           const amountPaid = safeParseFloat(ret.sale.amountPaid);
-          const actualCash = roundNumber(Math.min(refundAmount, amountPaid));
-          const creditPortion = roundNumber(Math.max(0, refundAmount - actualCash));
-          totalActualCash = roundNumber(totalActualCash + actualCash);
-          totalCreditPortion = roundNumber(totalCreditPortion + creditPortion);
+          const actualCash = Math.min(refundAmount, amountPaid);
+          const creditPortion = Math.max(0, refundAmount - actualCash);
+          totalActualCash += actualCash;
+          totalCreditPortion += creditPortion;
         } else {
           // Quick return or no sale linked — full amount is cash
-          totalActualCash = roundNumber(totalActualCash + refundAmount);
+          totalActualCash += refundAmount;
         }
       }
     }
@@ -512,16 +512,17 @@ export default function Reports() {
     // full_return sales have 0 outstanding (they're fully settled via refund).
     // For other sales: outstanding = totalAmount - amountPaid - returnCredits (clamped to 0).
     // This prevents negative outstanding from full_return sales reducing other sales' outstanding.
-    return filteredSales.reduce((sum, sale) => {
+    const total = filteredSales.reduce((sum, sale) => {
       if (sale.paymentStatus === "full_return") {
         return sum; // Fully returned = 0 outstanding
       }
       const saleReturnCredits = returnCreditsBySaleId.get(sale.id) || 0;
       const totalAmount = safeParseFloat(sale.totalAmount);
       const amountPaid = safeParseFloat(sale.amountPaid);
-      const outstanding = roundNumber(totalAmount - amountPaid - saleReturnCredits);
-      return roundNumber(sum + Math.max(0, outstanding));
+      const outstanding = totalAmount - amountPaid - saleReturnCredits;
+      return sum + Math.max(0, outstanding);
     }, 0);
+    return roundNumber(total);
   }, [filteredSales, returnCreditsBySaleId]);
 
   const unpaidSalesTotal = useMemo(() => {
@@ -535,13 +536,14 @@ export default function Reports() {
   const unpaidSalesOutstanding = useMemo(() => {
     // Calculate outstanding per unpaid sale to avoid cross-sale contamination
     // unpaidSales already excludes full_return and paid sales
-    return unpaidSales.reduce((sum, sale) => {
+    const total = unpaidSales.reduce((sum, sale) => {
       const saleReturnCredits = returnCreditsBySaleId.get(sale.id) || 0;
       const totalAmount = safeParseFloat(sale.totalAmount);
       const amountPaid = safeParseFloat(sale.amountPaid);
-      const outstanding = roundNumber(totalAmount - amountPaid - saleReturnCredits);
-      return roundNumber(sum + Math.max(0, outstanding));
+      const outstanding = totalAmount - amountPaid - saleReturnCredits;
+      return sum + Math.max(0, outstanding);
     }, 0);
+    return roundNumber(total);
   }, [unpaidSales, returnCreditsBySaleId]);
 
   const stats = useMemo(() => {
@@ -556,16 +558,16 @@ export default function Reports() {
     const returnsCount = returns.length;
     
     // Calculate outstanding per sale to avoid cross-sale contamination from full_return sales
-    const totalOutstanding = allSales.reduce((sum, sale) => {
+    const totalOutstanding = roundNumber(allSales.reduce((sum, sale) => {
       if (sale.paymentStatus === "full_return") {
         return sum; // Fully returned = 0 outstanding
       }
       const saleReturnCredits = returnCreditsBySaleId.get(sale.id) || 0;
       const totalAmount = safeParseFloat(sale.totalAmount);
       const amountPaid = safeParseFloat(sale.amountPaid);
-      const outstanding = roundNumber(totalAmount - amountPaid - saleReturnCredits);
-      return roundNumber(sum + Math.max(0, outstanding));
-    }, 0);
+      const outstanding = totalAmount - amountPaid - saleReturnCredits;
+      return sum + Math.max(0, outstanding);
+    }, 0));
     
     const unpaidBillsCount = allSales.filter((sale) => sale.paymentStatus !== "paid" && sale.paymentStatus !== "full_return").length;
     const paidBillsCount = allSales.filter((sale) => sale.paymentStatus === "paid").length;
