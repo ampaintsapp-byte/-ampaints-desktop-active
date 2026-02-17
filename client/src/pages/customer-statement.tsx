@@ -420,9 +420,16 @@ export default function CustomerStatement() {
     // Calculate total return value (all returns reduce what's owed)
     const totalAllReturns = customerReturns.reduce((sum, r) => sum + safeParseFloat(r.totalRefund), 0)
     
-    // Outstanding = Bills - Payments - All Returns (can be negative for credit/advance)
-    // Negative value means customer has credit/advance balance
-    const totalOutstanding = roundNumber(totalPurchases - totalPaid - totalAllReturns)
+    // Calculate outstanding per sale to avoid issues with full_return sales (like reports.tsx)
+    // For full_return sales, outstanding should be 0
+    const totalOutstanding = roundNumber(allSales.reduce((sum, sale) => {
+      if (sale.paymentStatus === "full_return") {
+        return sum; // Fully returned = 0 outstanding
+      }
+      const saleReturns = getSaleReturns(sale.id)
+      const outstanding = safeParseFloat(sale.totalAmount) - getOriginalAmountPaid(sale) - saleReturns
+      return sum + outstanding
+    }, 0))
     const hasCredit = totalOutstanding < 0
     // displayOutstanding is always positive for display purposes
     const displayOutstanding = roundNumber(Math.abs(totalOutstanding))

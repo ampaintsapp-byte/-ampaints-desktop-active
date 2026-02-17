@@ -209,13 +209,13 @@ export default function UnpaidBills() {
   }
 
   const consolidatedCustomers = useMemo(() => {
-    const returnsByPhone = new Map<string, number>()
+    // Create a map of returns by saleId (like reports.tsx does)
+    // Count ALL returns (both cash and credit) as they both reduce what customer owes
+    const returnsBySaleId = new Map<string, number>()
     allReturns.forEach((ret) => {
-      const phone = ret.customerPhone || "unknown"
-      const existing = returnsByPhone.get(phone) || 0
-      // Only count credited refunds (not cash refunds) as they reduce account balance
-      if (ret.refundMethod === 'credit') {
-        returnsByPhone.set(phone, existing + safeParseFloat(ret.totalRefund))
+      if (ret.saleId) {
+        const existing = returnsBySaleId.get(ret.saleId) || 0
+        returnsBySaleId.set(ret.saleId, existing + safeParseFloat(ret.totalRefund))
       }
     })
 
@@ -229,11 +229,17 @@ export default function UnpaidBills() {
 
       const totalAmount = safeParseFloat(sale.totalAmount)
       const amountPaid = safeParseFloat(sale.amountPaid)
+      // Get returns specific to this sale
+      const saleReturns = returnsBySaleId.get(sale.id) || 0
+      // Calculate outstanding for this specific sale
+      const saleOutstanding = Math.max(0, totalAmount - amountPaid - saleReturns)
 
       if (existing) {
         existing.bills.push(sale)
         existing.totalAmount = roundNumber(existing.totalAmount + totalAmount)
         existing.totalPaid = roundNumber(existing.totalPaid + amountPaid)
+        existing.totalReturnCredits = roundNumber(existing.totalReturnCredits + saleReturns)
+        existing.totalOutstanding = roundNumber(existing.totalOutstanding + saleOutstanding)
         const saleDate = new Date(sale.createdAt)
         if (saleDate < existing.oldestBillDate) {
           existing.oldestBillDate = saleDate
@@ -245,8 +251,8 @@ export default function UnpaidBills() {
           bills: [sale],
           totalAmount: roundNumber(totalAmount),
           totalPaid: roundNumber(amountPaid),
-          totalReturnCredits: 0,
-          totalOutstanding: 0,
+          totalReturnCredits: roundNumber(saleReturns),
+          totalOutstanding: roundNumber(saleOutstanding),
           oldestBillDate: new Date(sale.createdAt),
           daysOverdue: 0,
           isFullyPaid: false,
@@ -255,11 +261,7 @@ export default function UnpaidBills() {
       }
     })
 
-    customerMap.forEach((customer, phone) => {
-      customer.totalReturnCredits = roundNumber(returnsByPhone.get(phone) || 0)
-      customer.totalOutstanding = roundNumber(
-        customer.totalAmount - customer.totalPaid - customer.totalReturnCredits
-      )
+    customerMap.forEach((customer) => {
       customer.daysOverdue = Math.floor(
         (Date.now() - customer.oldestBillDate.getTime()) / (1000 * 60 * 60 * 24)
       )
