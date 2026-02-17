@@ -76,6 +76,17 @@ interface ReturnStats {
 type SortField = "date" | "amount" | "customer";
 type SortDirection = "asc" | "desc";
 
+// Helper functions for safe parsing and rounding
+const safeParseFloat = (value: string | number | null | undefined): number => {
+  if (value === null || value === undefined) return 0;
+  const num = typeof value === "string" ? Number.parseFloat(value) : value;
+  return isNaN(num) ? 0 : num;
+};
+
+const roundNumber = (num: number): number => {
+  return Math.round(num * 100) / 100;
+};
+
 export default function Reports() {
   const { formatDateShort, parseDate: parseDateFromHook } = useDateFormat();
   
@@ -330,7 +341,7 @@ export default function Reports() {
   }, [filteredSales]);
 
   const filteredSalesTotal = useMemo(() => {
-    return filteredSales.reduce((sum, sale) => sum + parseFloat(sale.totalAmount), 0);
+    return roundNumber(filteredSales.reduce((sum, sale) => sum + safeParseFloat(sale.totalAmount), 0));
   }, [filteredSales]);
 
   // Pre-compute return credits per sale for O(n+m) outstanding calculations
@@ -338,7 +349,9 @@ export default function Reports() {
     const map = new Map<string, number>();
     for (const ret of returns) {
       if (ret.saleId) {
-        map.set(ret.saleId, (map.get(ret.saleId) || 0) + parseFloat(ret.totalRefund || "0"));
+        const existingReturns = map.get(ret.saleId) || 0;
+        const returnAmount = safeParseFloat(ret.totalRefund);
+        map.set(ret.saleId, roundNumber(existingReturns + returnAmount));
       }
     }
     return map;
@@ -348,27 +361,27 @@ export default function Reports() {
     // Sum of amountPaid for active sales only (exclude full_return).
     // full_return sales had their money refunded, so they should not count as "collected".
     // This ensures Collected card accurately reflects money retained by the business.
-    return filteredSales.reduce((sum, sale) => {
+    return roundNumber(filteredSales.reduce((sum, sale) => {
       if (sale.paymentStatus === "full_return") {
         return sum; // Refunded — not collected
       }
-      return sum + parseFloat(sale.amountPaid);
-    }, 0);
+      return sum + safeParseFloat(sale.amountPaid);
+    }, 0));
   }, [filteredSales]);
 
   // Gross cash received from ALL sales (including full_return) — needed for Cash in Hand.
   // Even though a sale was later returned, the cash WAS physically received at the register.
   // The cash refund (if any) is separately subtracted in storeCashBalance.
   const grossSalesCashReceived = useMemo(() => {
-    return filteredSales.reduce((sum, sale) => sum + parseFloat(sale.amountPaid), 0);
+    return roundNumber(filteredSales.reduce((sum, sale) => sum + safeParseFloat(sale.amountPaid), 0));
   }, [filteredSales]);
 
   const filteredPaymentsTotal = useMemo(() => {
-    return filteredPayments.reduce((sum, payment) => sum + parseFloat(payment.amount), 0);
+    return roundNumber(filteredPayments.reduce((sum, payment) => sum + safeParseFloat(payment.amount), 0));
   }, [filteredPayments]);
 
   const filteredReturnsTotal = useMemo(() => {
-    return filteredReturns.reduce((sum, ret) => sum + parseFloat(ret.totalRefund || "0"), 0);
+    return roundNumber(filteredReturns.reduce((sum, ret) => sum + safeParseFloat(ret.totalRefund), 0));
   }, [filteredReturns]);
 
   // Store Cash Balance Calculation - TRUE CASH FLOW METHOD
@@ -391,21 +404,21 @@ export default function Reports() {
   // (These would have been added to amountPaid but represent later cash, not initial)
   const recoveryForFilteredSales = useMemo(() => {
     // Get ALL recovery payments for sales in the filtered range (not just filtered payments)
-    return paymentHistory
+    return roundNumber(paymentHistory
       .filter(payment => payment.saleId && filteredSaleIds.has(payment.saleId))
-      .reduce((sum, payment) => sum + parseFloat(payment.amount), 0);
+      .reduce((sum, payment) => sum + safeParseFloat(payment.amount), 0));
   }, [paymentHistory, filteredSaleIds]);
 
   // Initial cash payments at POS for new sales = grossCashReceived - recovery payments
   // Uses grossSalesCashReceived (includes full_return) because cash was physically received.
   // The refund is separately handled in storeCashBalance via cashRefundsInRange.
   const initialPaymentsForNewSales = useMemo(() => {
-    return Math.max(0, grossSalesCashReceived - recoveryForFilteredSales);
+    return roundNumber(Math.max(0, grossSalesCashReceived - recoveryForFilteredSales));
   }, [grossSalesCashReceived, recoveryForFilteredSales]);
 
   // Recovery payments received during the filter range (for any sale)
   const recoveryInRange = useMemo(() => {
-    return filteredPayments.reduce((sum, payment) => sum + parseFloat(payment.amount), 0);
+    return roundNumber(filteredPayments.reduce((sum, payment) => sum + safeParseFloat(payment.amount), 0));
   }, [filteredPayments]);
 
   const returnStats: ReturnStats = useMemo(() => {
@@ -419,9 +432,9 @@ export default function Reports() {
 
   const refundMethodBreakdown = useMemo(() => {
     return {
-      cashRefunds: filteredReturns.filter((ret) => ret.refundMethod === "cash").reduce((sum, ret) => sum + parseFloat(ret.totalRefund || "0"), 0),
-      creditRefunds: filteredReturns.filter((ret) => ret.refundMethod === "credit").reduce((sum, ret) => sum + parseFloat(ret.totalRefund || "0"), 0),
-      bankTransferRefunds: filteredReturns.filter((ret) => ret.refundMethod === "bank_transfer").reduce((sum, ret) => sum + parseFloat(ret.totalRefund || "0"), 0),
+      cashRefunds: roundNumber(filteredReturns.filter((ret) => ret.refundMethod === "cash").reduce((sum, ret) => sum + safeParseFloat(ret.totalRefund), 0)),
+      creditRefunds: roundNumber(filteredReturns.filter((ret) => ret.refundMethod === "credit").reduce((sum, ret) => sum + safeParseFloat(ret.totalRefund), 0)),
+      bankTransferRefunds: roundNumber(filteredReturns.filter((ret) => ret.refundMethod === "bank_transfer").reduce((sum, ret) => sum + safeParseFloat(ret.totalRefund), 0)),
       cashCount: filteredReturns.filter((ret) => ret.refundMethod === "cash").length,
       creditCount: filteredReturns.filter((ret) => ret.refundMethod === "credit").length,
       bankTransferCount: filteredReturns.filter((ret) => ret.refundMethod === "bank_transfer").length,
@@ -445,23 +458,28 @@ export default function Reports() {
     
     for (const ret of filteredReturns) {
       if (ret.refundMethod === "cash") {
-        const refundAmount = parseFloat(ret.totalRefund || "0");
+        const refundAmount = safeParseFloat(ret.totalRefund);
         cashCount++;
         
         if (ret.saleId && ret.sale) {
           // Cap cash refund at what was actually paid on the original sale
-          const amountPaid = parseFloat(ret.sale.amountPaid || "0");
-          const actualCash = Math.min(refundAmount, amountPaid);
-          totalActualCash += actualCash;
-          totalCreditPortion += Math.max(0, refundAmount - actualCash);
+          const amountPaid = safeParseFloat(ret.sale.amountPaid);
+          const actualCash = roundNumber(Math.min(refundAmount, amountPaid));
+          const creditPortion = roundNumber(Math.max(0, refundAmount - actualCash));
+          totalActualCash = roundNumber(totalActualCash + actualCash);
+          totalCreditPortion = roundNumber(totalCreditPortion + creditPortion);
         } else {
           // Quick return or no sale linked — full amount is cash
-          totalActualCash += refundAmount;
+          totalActualCash = roundNumber(totalActualCash + refundAmount);
         }
       }
     }
     
-    return { amount: totalActualCash, creditPortion: totalCreditPortion, count: cashCount };
+    return { 
+      amount: roundNumber(totalActualCash), 
+      creditPortion: roundNumber(totalCreditPortion), 
+      count: cashCount 
+    };
   }, [filteredReturns]);
 
   // Cash refunds processed in the filtered date range (by return date).
@@ -499,17 +517,19 @@ export default function Reports() {
         return sum; // Fully returned = 0 outstanding
       }
       const saleReturnCredits = returnCreditsBySaleId.get(sale.id) || 0;
-      const outstanding = parseFloat(sale.totalAmount) - parseFloat(sale.amountPaid) - saleReturnCredits;
-      return sum + Math.max(0, outstanding);
+      const totalAmount = safeParseFloat(sale.totalAmount);
+      const amountPaid = safeParseFloat(sale.amountPaid);
+      const outstanding = roundNumber(totalAmount - amountPaid - saleReturnCredits);
+      return roundNumber(sum + Math.max(0, outstanding));
     }, 0);
   }, [filteredSales, returnCreditsBySaleId]);
 
   const unpaidSalesTotal = useMemo(() => {
-    return unpaidSales.reduce((sum, sale) => sum + parseFloat(sale.totalAmount), 0);
+    return roundNumber(unpaidSales.reduce((sum, sale) => sum + safeParseFloat(sale.totalAmount), 0));
   }, [unpaidSales]);
 
   const unpaidSalesPaid = useMemo(() => {
-    return unpaidSales.reduce((sum, sale) => sum + parseFloat(sale.amountPaid), 0);
+    return roundNumber(unpaidSales.reduce((sum, sale) => sum + safeParseFloat(sale.amountPaid), 0));
   }, [unpaidSales]);
 
   const unpaidSalesOutstanding = useMemo(() => {
@@ -517,20 +537,22 @@ export default function Reports() {
     // unpaidSales already excludes full_return and paid sales
     return unpaidSales.reduce((sum, sale) => {
       const saleReturnCredits = returnCreditsBySaleId.get(sale.id) || 0;
-      const outstanding = parseFloat(sale.totalAmount) - parseFloat(sale.amountPaid) - saleReturnCredits;
-      return sum + Math.max(0, outstanding);
+      const totalAmount = safeParseFloat(sale.totalAmount);
+      const amountPaid = safeParseFloat(sale.amountPaid);
+      const outstanding = roundNumber(totalAmount - amountPaid - saleReturnCredits);
+      return roundNumber(sum + Math.max(0, outstanding));
     }, 0);
   }, [unpaidSales, returnCreditsBySaleId]);
 
   const stats = useMemo(() => {
-    const totalSalesAmount = allSales.reduce((sum, sale) => sum + parseFloat(sale.totalAmount), 0);
-    const totalPaidAmount = allSales.reduce((sum, sale) => {
+    const totalSalesAmount = roundNumber(allSales.reduce((sum, sale) => sum + safeParseFloat(sale.totalAmount), 0));
+    const totalPaidAmount = roundNumber(allSales.reduce((sum, sale) => {
       if (sale.paymentStatus === "full_return") return sum; // Refunded — not collected
-      return sum + parseFloat(sale.amountPaid);
-    }, 0);
-    const totalRecoveryPayments = paymentHistory.reduce((sum, payment) => sum + parseFloat(payment.amount), 0);
+      return sum + safeParseFloat(sale.amountPaid);
+    }, 0));
+    const totalRecoveryPayments = roundNumber(paymentHistory.reduce((sum, payment) => sum + safeParseFloat(payment.amount), 0));
     
-    const totalReturnsAmount = returns.reduce((sum, ret) => sum + parseFloat(ret.totalRefund || "0"), 0);
+    const totalReturnsAmount = roundNumber(returns.reduce((sum, ret) => sum + safeParseFloat(ret.totalRefund), 0));
     const returnsCount = returns.length;
     
     // Calculate outstanding per sale to avoid cross-sale contamination from full_return sales
@@ -539,8 +561,10 @@ export default function Reports() {
         return sum; // Fully returned = 0 outstanding
       }
       const saleReturnCredits = returnCreditsBySaleId.get(sale.id) || 0;
-      const outstanding = parseFloat(sale.totalAmount) - parseFloat(sale.amountPaid) - saleReturnCredits;
-      return sum + Math.max(0, outstanding);
+      const totalAmount = safeParseFloat(sale.totalAmount);
+      const amountPaid = safeParseFloat(sale.amountPaid);
+      const outstanding = roundNumber(totalAmount - amountPaid - saleReturnCredits);
+      return roundNumber(sum + Math.max(0, outstanding));
     }, 0);
     
     const unpaidBillsCount = allSales.filter((sale) => sale.paymentStatus !== "paid" && sale.paymentStatus !== "full_return").length;
