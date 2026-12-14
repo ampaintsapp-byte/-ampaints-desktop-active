@@ -59,6 +59,7 @@ import {
 } from "lucide-react";
 import { Link } from "wouter";
 import type { Sale, PaymentHistory, Return, SaleWithItems, ReturnWithItems, ColorWithVariantAndProduct } from "@shared/schema";
+import { calculateReturnFinancialImpact } from "@shared/financials";
 import { format, parseISO, isAfter, isBefore, startOfDay, endOfDay } from "date-fns";
 import { useDateFormat } from "@/hooks/use-date-format";
 
@@ -344,18 +345,11 @@ export default function Reports() {
     return roundNumber(filteredSales.reduce((sum, sale) => sum + safeParseFloat(sale.totalAmount), 0));
   }, [filteredSales]);
 
-  // Pre-compute return credits per sale for O(n+m) outstanding calculations
-  const returnCreditsBySaleId = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const ret of returns) {
-      if (ret.saleId) {
-        const existingReturns = map.get(ret.saleId) || 0;
-        const returnAmount = safeParseFloat(ret.totalRefund);
-        map.set(ret.saleId, roundNumber(existingReturns + returnAmount));
-      }
-    }
-    return map;
-  }, [returns]);
+  const returnFinancialImpact = useMemo(
+    () => calculateReturnFinancialImpact(allSales, returns),
+    [allSales, returns],
+  );
+  const returnCreditsBySaleId = returnFinancialImpact.creditBySaleId;
 
   const filteredSalesPaid = useMemo(() => {
     // Sum of amountPaid for active sales only (exclude full_return).
@@ -426,7 +420,7 @@ export default function Reports() {
       totalReturns: filteredReturns.length,
       totalRefunded: filteredReturnsTotal,
       itemReturns: filteredReturns.filter((ret) => ret.returnType === "item").length,
-      billReturns: filteredReturns.filter((ret) => ret.returnType === "bill").length,
+      billReturns: filteredReturns.filter((ret) => ret.returnType === "bill" || ret.returnType === "full_bill").length,
     };
   }, [filteredReturns, filteredReturnsTotal]);
 
@@ -446,10 +440,10 @@ export default function Reports() {
     return refundMethodBreakdown.creditRefunds + refundMethodBreakdown.bankTransferRefunds;
   }, [refundMethodBreakdown.creditRefunds, refundMethodBreakdown.bankTransferRefunds]);
 
-  // Actual cash refunds — for cash refunds on credit/unpaid bills, only the amountPaid
-  // portion actually leaves the register. The unpaid portion is a credit adjustment.
+  // Cash refunds first clear the linked bill's outstanding balance; only the remainder
+  // leaves the register. Quick returns are paid fully in cash.
   // Example: Bill Rs.500 unpaid (amountPaid=0), cash return → actual cash out = Rs.0
-  // Example: Bill Rs.500 partial (amountPaid=200), cash return → actual cash out = Rs.200
+  // Example: Bill Rs.500 partial (amountPaid=200), return Rs.400 → actual cash out = Rs.100
   // Example: Bill Rs.500 paid (amountPaid=500), cash return → actual cash out = Rs.500
   const actualCashRefunds = useMemo(() => {
     let totalActualCash = 0;
@@ -457,21 +451,12 @@ export default function Reports() {
     let cashCount = 0;
     
     for (const ret of filteredReturns) {
-      if (ret.refundMethod === "cash") {
+      if (ret.refundMethod === "cash" && (!ret.status || ret.status === "completed")) {
         const refundAmount = safeParseFloat(ret.totalRefund);
+        const creditPortion = returnFinancialImpact.creditByReturnId.get(ret.id) || 0;
         cashCount++;
-        
-        if (ret.saleId && ret.sale) {
-          // Cap cash refund at what was actually paid on the original sale
-          const amountPaid = safeParseFloat(ret.sale.amountPaid);
-          const actualCash = Math.min(refundAmount, amountPaid);
-          const creditPortion = Math.max(0, refundAmount - actualCash);
-          totalActualCash += actualCash;
-          totalCreditPortion += creditPortion;
-        } else {
-          // Quick return or no sale linked — full amount is cash
-          totalActualCash += refundAmount;
-        }
+        totalActualCash += Math.max(0, refundAmount - creditPortion);
+        totalCreditPortion += creditPortion;
       }
     }
     
@@ -480,7 +465,7 @@ export default function Reports() {
       creditPortion: roundNumber(totalCreditPortion), 
       count: cashCount 
     };
-  }, [filteredReturns]);
+  }, [filteredReturns, returnFinancialImpact]);
 
   // Cash refunds processed in the filtered date range (by return date).
   // Uses actualCashRefunds which caps cash at amountPaid for credit bills.
@@ -679,7 +664,9 @@ export default function Reports() {
         }
       })();
       
-      const returnTypeLabel = ret.returnType === "bill" ? "Full Bill Return" : "Item Return";
+      const returnTypeLabel = ret.returnType === "bill" || ret.returnType === "full_bill"
+        ? "Full Bill Return"
+        : "Item Return";
       
       transactions.push({
         id: `return-${ret.id}`,

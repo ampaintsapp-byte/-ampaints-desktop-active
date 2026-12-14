@@ -46,6 +46,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useDateFormat } from "@/hooks/use-date-format"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Switch } from "@/components/ui/switch"
+import { calculateReturnFinancialImpact } from "@shared/financials"
 
 const VISIBLE_LIMIT_INITIAL = 30
 const VISIBLE_LIMIT_INCREMENT = 20
@@ -209,15 +210,7 @@ export default function UnpaidBills() {
   }
 
   const consolidatedCustomers = useMemo(() => {
-    // Create a map of returns by saleId (like reports.tsx does)
-    // Count ALL returns (both cash and credit) as they both reduce what customer owes
-    const returnsBySaleId = new Map<string, number>()
-    allReturns.forEach((ret) => {
-      if (ret.saleId) {
-        const existing = returnsBySaleId.get(ret.saleId) || 0
-        returnsBySaleId.set(ret.saleId, existing + safeParseFloat(ret.totalRefund))
-      }
-    })
+    const returnImpact = calculateReturnFinancialImpact(allSales, allReturns)
 
     const customerMap = new Map<string, ConsolidatedCustomer>()
 
@@ -230,9 +223,8 @@ export default function UnpaidBills() {
       const totalAmount = safeParseFloat(sale.totalAmount)
       const amountPaid = safeParseFloat(sale.amountPaid)
       // Get returns specific to this sale
-      const saleReturns = returnsBySaleId.get(sale.id) || 0
-      // Calculate outstanding for this specific sale
-      const saleOutstanding = Math.max(0, totalAmount - amountPaid - saleReturns)
+      const saleReturns = returnImpact.creditBySaleId.get(sale.id) || 0
+      const saleOutstanding = Math.max(0, returnImpact.outstandingBySaleId.get(sale.id) ?? totalAmount - amountPaid)
 
       if (existing) {
         existing.bills.push(sale)

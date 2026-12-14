@@ -45,6 +45,7 @@ import {
 } from "@shared/schema"
 import { db } from "./db"
 import { eq, desc, sql, and, gt } from "drizzle-orm"
+import { calculateCustomerOutstanding, getReturnItemRefund } from "@shared/financials"
 
 // FIXED: Extended interfaces with missing properties
 interface ExtendedSale extends Sale {
@@ -2980,14 +2981,85 @@ export class DatabaseStorage implements IStorage {
       try {
         console.log("[Storage] Creating return with items:", { returnData, items })
 
+        if (!Array.isArray(items) || items.length === 0) {
+          throw new Error("At least one return item is required")
+        }
+
+        const sale = returnData.saleId
+          ? await db.query.sales.findFirst({ where: eq(sales.id, returnData.saleId) })
+          : undefined
+        if (returnData.saleId && !sale) {
+          throw new Error("Original sale not found")
+        }
+        if (sale && sale.customerPhone !== returnData.customerPhone) {
+          throw new Error("Return customer does not match the original sale")
+        }
+
+        const validatedItems: InsertReturnItem[] = []
+        const requestedReturnQuantities = new Map<string, number>()
+        let totalRefund = 0
+        for (const item of items) {
+          if (!Number.isInteger(item.quantity) || item.quantity <= 0) {
+            throw new Error("Return quantity must be a positive whole number")
+          }
+
+          const color = await db.query.colors.findFirst({ where: eq(colors.id, item.colorId) })
+          if (!color) {
+            throw new Error(`Color not found for return item: ${item.colorId}`)
+          }
+
+          let subtotal: number
+          let rate: number
+          if (item.saleItemId) {
+            if (!sale) {
+              throw new Error("A sale must be selected for linked return items")
+            }
+            const saleItem = await db.query.saleItems.findFirst({
+              where: eq(saleItems.id, item.saleItemId),
+            })
+            if (!saleItem || saleItem.saleId !== sale.id || saleItem.colorId !== item.colorId) {
+              throw new Error("Return item does not match the original sale")
+            }
+            const alreadyReturned =
+              (saleItem.quantityReturned || 0) + (requestedReturnQuantities.get(saleItem.id) || 0)
+            if (alreadyReturned + item.quantity > saleItem.quantity) {
+              throw new Error("Return quantity exceeds the quantity sold")
+            }
+
+            subtotal = getReturnItemRefund(saleItem.subtotal, saleItem.quantity, item.quantity, alreadyReturned)
+            rate = subtotal / item.quantity
+            requestedReturnQuantities.set(
+              saleItem.id,
+              alreadyReturned + item.quantity - (saleItem.quantityReturned || 0),
+            )
+          } else {
+            if (sale) {
+              throw new Error("Return items must reference their original sale item")
+            }
+            rate = Number(item.rate)
+            subtotal = Number(item.subtotal)
+            if (!Number.isFinite(rate) || rate < 0 || !Number.isFinite(subtotal) || subtotal < 0) {
+              throw new Error("Return item amount must be a valid non-negative number")
+            }
+          }
+
+          totalRefund = Math.round((totalRefund + subtotal + Number.EPSILON) * 100) / 100
+          validatedItems.push({ ...item, rate: String(rate), subtotal: String(subtotal) })
+        }
+
+        const refundMethod = (returnData as any).refundMethod || "cash"
+        if (!["cash", "credit", "bank_transfer"].includes(refundMethod)) {
+          throw new Error("Invalid refund method")
+        }
+
         const returnRecord: Return = {
           id: crypto.randomUUID(),
           saleId: returnData.saleId || null,
           customerName: returnData.customerName,
           customerPhone: returnData.customerPhone,
           returnType: returnData.returnType || "item",
-          totalRefund: String(returnData.totalRefund || "0"),
-          refundMethod: (returnData as any).refundMethod || "cash",
+          totalRefund: String(totalRefund),
+          refundMethod,
           reason: returnData.reason || null,
           status: returnData.status || "completed",
           createdAt: new Date(),
@@ -2996,8 +3068,8 @@ export class DatabaseStorage implements IStorage {
         console.log("[Storage] Inserting return record:", returnRecord)
         await db.insert(returns).values(returnRecord)
 
-        console.log("[Storage] Processing return items:", items.length)
-        for (const item of items) {
+        console.log("[Storage] Processing return items:", validatedItems.length)
+        for (const item of validatedItems) {
           const returnItem: ReturnItem = {
             id: crypto.randomUUID(),
             returnId: returnRecord.id,
@@ -3058,7 +3130,10 @@ export class DatabaseStorage implements IStorage {
           }
         }
 
-        if (returnData.returnType === "full_bill" && returnData.saleId) {
+        if (
+          (String(returnData.returnType) === "full_bill" || String(returnData.returnType) === "bill") &&
+          returnData.saleId
+        ) {
           console.log(`[Storage] Updating sale ${returnData.saleId} to full return`)
           const [sale] = await db.select().from(sales).where(eq(sales.id, returnData.saleId))
           if (sale) {
@@ -3074,37 +3149,8 @@ export class DatabaseStorage implements IStorage {
 
         console.log("[Storage] Return created successfully:", returnRecord.id)
 
-        // Adjust customer account balance based on refund method and original sale payment status
-        try {
-          if ((returnData as any).refundMethod === "credit" && returnRecord.customerPhone) {
-            // Credit refund: reduce customer balance by the full refund amount
-            const refundAmount = Number(returnRecord.totalRefund || "0")
-            const existingAccount = await this.getCustomerAccount(returnRecord.customerPhone)
-            const prevBalance = Number(existingAccount?.current_balance || existingAccount?.currentBalance || 0)
-            const newBalance = (prevBalance - refundAmount).toString()
-            await this.updateCustomerBalance(returnRecord.customerPhone, newBalance)
-            this.detectChanges("customer_accounts")
-            console.log(`[Storage] Applied credit refund to customer ${returnRecord.customerPhone}: -${refundAmount}, newBalance=${newBalance}`)
-          } else if ((returnData as any).refundMethod === "cash" && returnData.saleId && returnRecord.customerPhone) {
-            // Cash refund on a bill that had outstanding balance:
-            // The customer's credit debt (unpaid portion) should be cleared since the bill is returned.
-            // Only the amountPaid portion is actually refunded as cash.
-            const [sale] = await db.select().from(sales).where(eq(sales.id, returnData.saleId))
-            if (sale) {
-              const outstandingAmount = Math.max(0, Number(sale.totalAmount) - Number(sale.amountPaid))
-              if (outstandingAmount > 0) {
-                // Clear the outstanding balance from customer's account
-                const existingAccount = await this.getCustomerAccount(returnRecord.customerPhone)
-                const prevBalance = Number(existingAccount?.current_balance || existingAccount?.currentBalance || 0)
-                const newBalance = (prevBalance - outstandingAmount).toString()
-                await this.updateCustomerBalance(returnRecord.customerPhone, newBalance)
-                this.detectChanges("customer_accounts")
-                console.log(`[Storage] Cash return on credit bill: cleared outstanding Rs.${outstandingAmount} from customer ${returnRecord.customerPhone}, newBalance=${newBalance}`)
-              }
-            }
-          }
-        } catch (err) {
-          console.error("[Storage] Error adjusting customer account for return:", err)
+        if (returnRecord.customerPhone) {
+          await this.syncCustomerAccount(returnRecord.customerPhone)
         }
         // AUTO-SYNC TRIGGER
         this.detectChanges("returns")
@@ -3129,13 +3175,23 @@ export class DatabaseStorage implements IStorage {
     }): Promise<Return> {
       try {
         const { customerName, customerPhone, colorId, quantity, rate, reason, restoreStock = true } = data
+        if (!Number.isInteger(quantity) || quantity <= 0) {
+          throw new Error("Return quantity must be a positive whole number")
+        }
+        if (!Number.isFinite(rate) || rate < 0) {
+          throw new Error("Return rate must be a valid non-negative number")
+        }
+        const refundMethod = (data as any).refundMethod || "cash"
+        if (!["cash", "credit", "bank_transfer"].includes(refundMethod)) {
+          throw new Error("Invalid refund method")
+        }
 
         const [color] = await db.select().from(colors).where(eq(colors.id, colorId))
         if (!color) {
           throw new Error("Color not found")
         }
 
-        const subtotal = quantity * rate
+        const subtotal = Math.round((quantity * rate + Number.EPSILON) * 100) / 100
         const returnRecord: Return = {
           id: crypto.randomUUID(),
           saleId: null,
@@ -3143,7 +3199,7 @@ export class DatabaseStorage implements IStorage {
           customerPhone,
           returnType: "item",
           totalRefund: String(subtotal),
-          refundMethod: (data as any).refundMethod || "cash",
+          refundMethod,
           reason: reason || "Quick return",
           status: "completed",
           createdAt: new Date(),
@@ -3195,19 +3251,16 @@ export class DatabaseStorage implements IStorage {
         this.detectChanges("returns")
         this.detectChanges("colors")
 
-        // Apply refund as credit to customer account if requested
-        try {
-          if ((data as any).refundMethod === "credit" && customerPhone) {
+        if (customerPhone) {
+          const customerSales = await this.getSalesByCustomerPhone(customerPhone)
+          if (customerSales.length > 0) {
+            await this.syncCustomerAccount(customerPhone)
+          } else if (refundMethod === "credit") {
             const existingAccount = await this.getCustomerAccount(customerPhone)
-            const prevBalance = Number(existingAccount?.current_balance || existingAccount?.currentBalance || 0)
-            const refundAmount = subtotal
-            const newBalance = (prevBalance - refundAmount).toString()
-            await this.updateCustomerBalance(customerPhone, newBalance)
+            const previousBalance = Number(existingAccount?.current_balance || existingAccount?.currentBalance || 0)
+            await this.updateCustomerBalance(customerPhone, String(previousBalance - subtotal))
             this.detectChanges("customer_accounts")
-            console.log(`[Storage] Applied quick return credit to customer ${customerPhone}: -${refundAmount}, newBalance=${newBalance}`)
           }
-        } catch (err) {
-          console.error("[Storage] Error applying quick return credit to customer account:", err)
         }
 
         return returnRecord
@@ -3304,40 +3357,48 @@ export class DatabaseStorage implements IStorage {
         const updateData: any = {}
         if (data.reason !== undefined) updateData.reason = data.reason
         if (data.refundMethod !== undefined) updateData.refundMethod = data.refundMethod
-        if (data.totalRefund !== undefined) updateData.totalRefund = String(data.totalRefund)
-        if (data.status !== undefined) updateData.status = data.status
-
-        // If refund method changed, adjust customer account balances accordingly
-        try {
-          if (data.refundMethod !== undefined && data.refundMethod !== returnRecord.refundMethod) {
-            const refundAmt = Number(data.totalRefund ?? returnRecord.totalRefund ?? "0")
-            const phone = returnRecord.customerPhone
-            if (phone) {
-              const existingAccount = await this.getCustomerAccount(phone)
-              const prevBalance = Number(existingAccount?.current_balance || existingAccount?.currentBalance || 0)
-
-              // If changing to credit: subtract refund (reduces outstanding)
-              if (data.refundMethod === "credit") {
-                const newBalance = (prevBalance - refundAmt).toString()
-                await this.updateCustomerBalance(phone, newBalance)
-                console.log(`[Storage] Applied refund-method change to credit for ${phone}: -${refundAmt}, newBalance=${newBalance}`)
-              }
-
-              // If changing from credit to cash: revert previous credit effect
-              if (returnRecord.refundMethod === "credit" && data.refundMethod === "cash") {
-                const newBalance = (prevBalance + refundAmt).toString()
-                await this.updateCustomerBalance(phone, newBalance)
-                console.log(`[Storage] Reverted credit refund for ${phone}: +${refundAmt}, newBalance=${newBalance}`)
-              }
-
-              this.detectChanges("customer_accounts")
-            }
+        if (data.totalRefund !== undefined) {
+          const refundAmount = Number(data.totalRefund)
+          if (!Number.isFinite(refundAmount) || refundAmount < 0) {
+            throw new Error("Refund amount must be a valid non-negative number")
           }
-        } catch (err) {
-          console.error("[Storage] Error adjusting customer account for refund method change:", err)
+          updateData.totalRefund = String(refundAmount)
+        }
+        if (data.status !== undefined) updateData.status = data.status
+        if (data.refundMethod !== undefined &&
+            !["cash", "credit", "bank_transfer"].includes(data.refundMethod)) {
+          throw new Error("Invalid refund method")
+        }
+        if (data.status !== undefined && !["completed", "pending"].includes(data.status)) {
+          throw new Error("Invalid return status")
         }
 
         await db.update(returns).set(updateData).where(eq(returns.id, returnId))
+
+        const customerSales = await this.getSalesByCustomerPhone(returnRecord.customerPhone)
+        if (customerSales.length > 0) {
+          await this.syncCustomerAccount(returnRecord.customerPhone)
+        } else {
+          const account = await this.getCustomerAccount(returnRecord.customerPhone)
+          if (account) {
+            const previousBalance = Number(account.current_balance || account.currentBalance || 0)
+            const oldCredit =
+              returnRecord.status === "completed" && returnRecord.refundMethod === "credit"
+                ? Number(returnRecord.totalRefund || 0)
+                : 0
+            const nextStatus = data.status ?? returnRecord.status
+            const nextMethod = data.refundMethod ?? returnRecord.refundMethod
+            const nextCredit =
+              nextStatus === "completed" && nextMethod === "credit"
+                ? Number(data.totalRefund ?? returnRecord.totalRefund ?? 0)
+                : 0
+            await this.updateCustomerBalance(
+              returnRecord.customerPhone,
+              String(previousBalance + oldCredit - nextCredit),
+            )
+            this.detectChanges("customer_accounts")
+          }
+        }
 
         console.log("[Storage] Return updated successfully:", returnId)
 
@@ -3803,7 +3864,8 @@ export class DatabaseStorage implements IStorage {
           }
         }
 
-        const currentOutstanding = totalAmount - totalPaid
+        const customerReturns = await this.getReturnsByCustomerPhone(customerPhone)
+        const currentOutstanding = calculateCustomerOutstanding(customerSales, customerReturns)
         const paymentStatus: "paid" | "partial" | "unpaid" =
           currentOutstanding <= 0 ? "paid" : totalPaid > 0 ? "partial" : "unpaid"
 

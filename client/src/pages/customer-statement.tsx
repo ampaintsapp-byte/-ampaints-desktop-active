@@ -52,6 +52,7 @@ import { useDateFormat } from "@/hooks/use-date-format"
 import { useReceiptSettings } from "@/hooks/use-receipt-settings"
 import { apiRequest, queryClient } from "@/lib/queryClient"
 import type { Sale, PaymentHistory, SaleWithItems } from "@shared/schema"
+import { calculateReturnFinancialImpact } from "@shared/financials"
 import jsPDF from "jspdf"
 
 interface PaymentHistoryWithSale extends PaymentHistory {
@@ -108,11 +109,6 @@ const safeParseDate = (value: any): Date => {
 // Utility function to round numbers for display
 const roundNumber = (num: number): number => {
   return Math.round(num * 100) / 100
-}
-
-// Helper function to get credited refund amount (0 for cash refunds)
-const getCreditedRefundAmount = (ret: any): number => {
-  return ret.refundMethod === 'credit' ? safeParseFloat(ret.totalRefund) : 0
 }
 
 export default function CustomerStatement() {
@@ -186,6 +182,10 @@ export default function CustomerStatement() {
   const allSales = allSalesWithItems as Sale[]
   const paymentHistory = statementData?.payments || []
   const customerReturns = statementData?.returns || []
+  const returnFinancialImpact = useMemo(
+    () => calculateReturnFinancialImpact(allSales, customerReturns),
+    [allSales, customerReturns],
+  )
   const salesLoading = statementLoading
   const historyLoading = statementLoading
 
@@ -377,11 +377,9 @@ export default function CustomerStatement() {
 
   const customerName = allSales[0]?.customerName || "Customer"
 
-  // Calculate returns per sale (all returns reduce what's owed, regardless of refund method)
+  // Get the amount each return applies to the customer's balance.
   const getSaleReturns = (saleId: string): number => {
-    return customerReturns
-      .filter(ret => ret.saleId === saleId)
-      .reduce((sum, ret) => sum + safeParseFloat(ret.totalRefund), 0)
+    return returnFinancialImpact.creditBySaleId.get(saleId) || 0
   }
 
   // amountPaid is now preserved by the server even for full_return sales,
@@ -397,7 +395,7 @@ export default function CustomerStatement() {
       const returns = getSaleReturns(s.id)
       return roundNumber(total - paid - returns) <= 0
     })
-  }, [allSales, customerReturns])
+  }, [allSales, returnFinancialImpact])
 
   const unpaidSales = useMemo(() => {
     return allSales.filter((s) => {
@@ -406,7 +404,7 @@ export default function CustomerStatement() {
       const returns = getSaleReturns(s.id)
       return roundNumber(total - paid - returns) > 0
     })
-  }, [allSales, customerReturns])
+  }, [allSales, returnFinancialImpact])
 
   // Corrected and improved stats calculations - INCLUDING return credits and credit balances
   const stats = useMemo(() => {
@@ -414,23 +412,17 @@ export default function CustomerStatement() {
     const totalPaid = allSales.reduce((sum, s) => sum + getOriginalAmountPaid(s), 0)
     const totalPaymentsReceived = paymentHistory.reduce((sum, p) => sum + safeParseFloat(p.amount), 0)
     
-    // Calculate total return credits that were credited to account
-    const totalCreditedReturns = customerReturns.reduce((sum, r) => sum + getCreditedRefundAmount(r), 0)
-    
-    // Calculate total return value (all returns reduce what's owed)
-    const totalAllReturns = customerReturns.reduce((sum, r) => sum + safeParseFloat(r.totalRefund), 0)
+    // Sum return amounts applied to the account balance.
+    const totalCreditedReturns = Array.from(returnFinancialImpact.creditByReturnId.values())
+      .reduce((sum, credit) => sum + credit, 0)
     
     // Calculate outstanding per sale to avoid issues with full_return sales (like reports.tsx)
     // For full_return sales, outstanding should be 0
     // Allow negative outstanding per sale to track credit balances correctly
-    const totalOutstanding = roundNumber(allSales.reduce((sum, sale) => {
-      if (sale.paymentStatus === "full_return") {
-        return sum; // Fully returned = 0 outstanding
-      }
-      const saleReturns = getSaleReturns(sale.id)
-      const outstanding = roundNumber(safeParseFloat(sale.totalAmount) - getOriginalAmountPaid(sale) - saleReturns)
-      return sum + outstanding
-    }, 0))
+    const totalOutstanding = roundNumber(
+      Array.from(returnFinancialImpact.outstandingBySaleId.values()).reduce((sum, value) => sum + value, 0)
+        - returnFinancialImpact.unlinkedCredits,
+    )
     const hasCredit = totalOutstanding < 0
     // displayOutstanding is always positive for display purposes
     const displayOutstanding = roundNumber(Math.abs(totalOutstanding))
@@ -448,7 +440,7 @@ export default function CustomerStatement() {
       totalReturnCredits: roundNumber(totalCreditedReturns),
       totalReturns: customerReturns.length,
     }
-  }, [allSales, paidSales, unpaidSales, paymentHistory, customerReturns])
+  }, [allSales, paidSales, unpaidSales, paymentHistory, customerReturns, returnFinancialImpact])
 
   // FIXED: Corrected transactions calculation with proper balance tracking
   // User's preferred logic: Show DEBIT and CREDIT in the SAME row for bills paid at POS
@@ -473,12 +465,10 @@ export default function CustomerStatement() {
       const paidAmt = roundNumber(getOriginalAmountPaid(sale))
       
       // Calculate ALL returns for this bill (both cash and credit reduce what's owed)
-      const billReturns = roundNumber(customerReturns
-        .filter(ret => ret.saleId === sale.id)
-        .reduce((sum, ret) => sum + safeParseFloat(ret.totalRefund), 0))
+      const billReturns = returnFinancialImpact.creditBySaleId.get(sale.id) || 0
       
       // Outstanding = Bill amount - Payments - Returns for this bill
-      const outstandingAmt = roundNumber(Math.max(0, totalAmt - paidAmt - billReturns))
+      const outstandingAmt = returnFinancialImpact.outstandingBySaleId.get(sale.id) || 0
       
       // Calculate initial payment (paid at POS, not via recovery)
       // Initial payment = amountPaid - sum of recovery payments for this sale
@@ -542,36 +532,12 @@ export default function CustomerStatement() {
         subtotal: safeParseFloat(item.subtotal),
       })) || []
 
-      const returnMethod = ret.returnType === "bill" ? "Full Bill Return" : "Item Return"
+      const returnMethod = ret.returnType === "bill" || ret.returnType === "full_bill"
+        ? "Full Bill Return"
+        : "Item Return"
       const reasonText = ret.reason ? ` - ${ret.reason}` : ""
 
-      let creditAmount: number
-      if (ret.refundMethod === 'credit') {
-        // Credit refund: full amount is credited to the customer's account
-        creditAmount = refundAmount
-      } else {
-        // Cash refund: cancels the unpaid portion of the associated bill
-        // For paid bills, the customer gets cash back externally (no ledger credit)
-        // For unpaid bills, the return cancels the outstanding debt
-        if (ret.saleId) {
-          const associatedSale = allSales.find(s => s.id === ret.saleId)
-          if (associatedSale) {
-            const billTotal = safeParseFloat(associatedSale.totalAmount)
-            const billPaid = safeParseFloat(associatedSale.amountPaid)
-            const billRecoveryPayments = paymentHistory
-              .filter(p => p.saleId === ret.saleId)
-              .reduce((sum, p) => sum + safeParseFloat(p.amount), 0)
-            const totalPaidOnBill = billPaid + billRecoveryPayments
-            const unpaidPortion = roundNumber(Math.max(0, billTotal - totalPaidOnBill))
-            // Credit = unpaid portion that the return cancels (capped at refund amount)
-            creditAmount = roundNumber(Math.min(refundAmount, unpaidPortion))
-          } else {
-            creditAmount = 0
-          }
-        } else {
-          creditAmount = 0
-        }
-      }
+      const creditAmount = returnFinancialImpact.creditByReturnId.get(ret.id) || 0
 
       return {
         id: `return-${ret.id}`,
@@ -624,7 +590,7 @@ export default function CustomerStatement() {
 
     // Return in descending order (newest first for display) - always
     return [...txns].reverse()
-  }, [allSalesWithItems, paymentHistory, customerReturns])
+  }, [allSalesWithItems, paymentHistory, customerReturns, returnFinancialImpact])
 
   const scheduledPayments = useMemo(() => {
     const now = new Date()
@@ -647,7 +613,7 @@ export default function CustomerStatement() {
         const dateB = safeParseDate(b.dueDate)
         return dateA.getTime() - dateB.getTime()
       })
-  }, [unpaidSales, customerReturns])
+  }, [unpaidSales, returnFinancialImpact])
 
   const getDueDateStatus = (dueDate: Date | null) => {
     if (!dueDate) return "none"
@@ -1892,7 +1858,9 @@ Thank you for your business!`
                             <div>
                               <div className="flex items-center gap-2 flex-wrap">
                                 <p className="font-semibold text-slate-800 dark:text-white">
-                                  {ret.returnType === "bill" ? "Full Bill Return" : "Item Return"}
+                                  {ret.returnType === "bill" || ret.returnType === "full_bill"
+                                    ? "Full Bill Return"
+                                    : "Item Return"}
                                 </p>
                                 <Badge variant="outline" className="border-orange-300 bg-orange-100 text-orange-700 dark:border-orange-700 dark:bg-orange-900/30 dark:text-orange-400">
                                   REFUND

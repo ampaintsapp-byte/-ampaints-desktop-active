@@ -134,7 +134,7 @@ export default function ReturnsHistory() {
         : `Item ${index + 1}`
       doc.text(`${index + 1}. ${colorInfo}`, 25, y)
       y += 6
-      doc.text(`   Qty: ${item.quantity} | Refund: Rs.${Math.round(Number.parseFloat(item.refundAmount || "0")).toLocaleString()}`, 25, y)
+      doc.text(`   Qty: ${item.quantity} | Refund: Rs.${Math.round(Number.parseFloat(item.subtotal || "0")).toLocaleString()}`, 25, y)
       y += 8
     })
 
@@ -394,10 +394,10 @@ export default function ReturnsHistory() {
                           </div>
                           <div className="text-right">
                             <p className="text-sm font-medium">Qty: {item.quantity}</p>
-                            <p className="text-sm text-red-600">Rs.{Math.round(Number.parseFloat(item.refundAmount || "0")).toLocaleString()}</p>
+                            <p className="text-sm text-red-600">Rs.{Math.round(Number.parseFloat(item.subtotal || "0")).toLocaleString()}</p>
                           </div>
                         </div>
-                        {item.restocked && (
+                        {item.stockRestored && (
                           <Badge variant="outline" className="mt-2 text-xs bg-green-50 text-green-700">
                             Restocked
                           </Badge>

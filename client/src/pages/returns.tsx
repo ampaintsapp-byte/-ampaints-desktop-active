@@ -38,6 +38,7 @@ import {
 } from "lucide-react"
 import jsPDF from "jspdf"
 import type { SaleWithItems, ReturnWithItems, ColorWithVariantAndProduct, SaleItem } from "@shared/schema"
+import { getReturnItemRefund } from "@shared/financials"
 
 interface QuickReturnForm {
   customerName: string
@@ -47,6 +48,7 @@ interface QuickReturnForm {
   rate: number
   reason: string
   restoreStock: boolean
+  refundMethod?: "cash" | "credit"
 }
 
 interface SaleItemWithReturn extends Omit<SaleItem, 'quantityReturned'> {
@@ -298,12 +300,19 @@ export default function Returns() {
           return null
         }
 
+        const subtotal = getReturnItemRefund(
+          saleItem.subtotal,
+          saleItem.quantity,
+          quantity,
+          quantityReturned,
+        )
+
         return {
           colorId: saleItem.colorId,
           saleItemId: saleItem.id,
           quantity,
-          rate: Number.parseFloat(saleItem.rate),
-          subtotal: quantity * Number.parseFloat(saleItem.rate),
+          rate: subtotal / quantity,
+          subtotal,
           stockRestored: restockItems[itemId] ?? true,
         }
       })
