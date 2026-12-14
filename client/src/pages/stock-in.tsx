@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -52,6 +52,16 @@ export default function StockIn() {
       stockInDate: formatDateToDDMMYYYY(new Date()),
     },
   });
+  const { setFocus } = stockInForm;
+
+  useEffect(() => {
+    if (!isDialogOpen || !selectedColor) return;
+
+    const frame = window.requestAnimationFrame(() => setFocus("quantity"));
+    return () => window.cancelAnimationFrame(frame);
+  }, [isDialogOpen, selectedColor, setFocus]);
+
+  const focusQuantity = () => setFocus("quantity", { shouldSelect: true });
 
   const stockInMutation = useMutation({
     mutationFn: async (data: z.infer<typeof stockInFormSchema>) => {
@@ -345,6 +355,7 @@ export default function StockIn() {
                   onChange={e => setSearchQuery(e.target.value)}
                   className="pl-9 border-slate-200"
                   data-testid="input-dialog-search"
+                  autoFocus={!selectedColor}
                 />
               </div>
 
@@ -460,7 +471,18 @@ export default function StockIn() {
 
                     return (
                       <FormItem>
-                        <FormLabel>Quantity to Add</FormLabel>
+                        <div className="flex items-center justify-between">
+                          <FormLabel>Quantity to Add</FormLabel>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={focusQuantity}
+                            aria-label="Focus quantity input"
+                          >
+                            Focus quantity
+                          </Button>
+                        </div>
                         <FormControl>
                           <Input
                             type="number"
@@ -475,6 +497,7 @@ export default function StockIn() {
                             }}
                             className="border-slate-200"
                             data-testid="input-stock-quantity"
+                            autoFocus
                           />
                         </FormControl>
                         <FormMessage />
