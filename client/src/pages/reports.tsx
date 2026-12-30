@@ -557,7 +557,11 @@ export default function Reports() {
       return sum + Math.max(0, outstanding);
     }, 0));
     
-    const unpaidBillsCount = allSales.filter((sale) => sale.paymentStatus !== "paid" && sale.paymentStatus !== "full_return").length;
+    const unpaidBillsCount = allSales.filter((sale) =>
+      sale.paymentStatus !== "paid" &&
+      sale.paymentStatus !== "full_return" &&
+      (returnFinancialImpact.outstandingBySaleId.get(sale.id) ?? 0) > 0
+    ).length;
     const paidBillsCount = allSales.filter((sale) => sale.paymentStatus === "paid").length;
     const totalBillsCount = allSales.length;
 
