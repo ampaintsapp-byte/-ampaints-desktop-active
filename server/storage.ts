@@ -45,7 +45,7 @@ import {
 } from "@shared/schema"
 import { db } from "./db"
 import { eq, desc, sql, and, gt } from "drizzle-orm"
-import { calculateCustomerOutstanding, getReturnItemRefund } from "@shared/financials"
+import { calculateCustomerOutstanding, calculateSalePaymentStatus, getReturnItemRefund } from "@shared/financials"
 
 // FIXED: Extended interfaces with missing properties
 interface ExtendedSale extends Sale {
@@ -2369,12 +2369,22 @@ export class DatabaseStorage implements IStorage {
     }
 
     async createSale(insertSale: ExtendedInsertSale, items: InsertSaleItem[]): Promise<ExtendedSale> {
+      const totalAmount = Number(insertSale.totalAmount)
+      const amountPaid = Number(insertSale.amountPaid)
+      if (!Number.isFinite(totalAmount) || totalAmount < 0 ||
+          !Number.isFinite(amountPaid) || amountPaid < 0 || amountPaid > totalAmount) {
+        throw new Error("Amount paid must be between zero and the sale total")
+      }
+      const normalizedTotal = Math.round(totalAmount * 100) / 100
+      const normalizedPaid = Math.round(amountPaid * 100) / 100
       const sale: ExtendedSale = {
         id: crypto.randomUUID(),
         ...insertSale,
-        totalAmount:
-          typeof insertSale.totalAmount === "number" ? insertSale.totalAmount.toString() : insertSale.totalAmount,
-        amountPaid: typeof insertSale.amountPaid === "number" ? insertSale.amountPaid.toString() : insertSale.amountPaid,
+        totalAmount: normalizedTotal.toString(),
+        amountPaid: normalizedPaid.toString(),
+        paymentStatus: insertSale.paymentStatus === "full_return"
+          ? "full_return"
+          : calculateSalePaymentStatus(normalizedTotal, normalizedPaid),
         dueDate: insertSale.dueDate || null,
         isManualBalance: insertSale.isManualBalance || false,
         notes: insertSale.notes || null,
@@ -2444,6 +2454,8 @@ export class DatabaseStorage implements IStorage {
         }
       }
 
+      await this.syncCustomerAccount(sale.customerPhone)
+
       // AUTO-SYNC TRIGGER
       this.detectChanges("sales")
 
@@ -2458,10 +2470,11 @@ export class DatabaseStorage implements IStorage {
       notes?: string,
     ): Promise<ExtendedSale> {
       try {
-        // Validate input
-        if (amount <= 0) {
-          throw new Error("Payment amount must be greater than 0")
+        // Validate input before mutating either the sale or its payment ledger.
+        if (!Number.isFinite(amount) || amount <= 0) {
+          throw new Error("Payment amount must be a positive number")
         }
+        amount = Math.round(amount * 100) / 100
 
         // Get sale details
         const [sale] = await db.select().from(sales).where(eq(sales.id, saleId))
@@ -2492,14 +2505,7 @@ export class DatabaseStorage implements IStorage {
         const newBalance = Math.max(0, totalAmount - newPaid)
 
         // Determine payment status
-        let paymentStatus: string
-        if (newPaid >= totalAmount) {
-          paymentStatus = "paid"
-        } else if (newPaid > 0) {
-          paymentStatus = "partial"
-        } else {
-          paymentStatus = "unpaid"
-        }
+        const paymentStatus = calculateSalePaymentStatus(totalAmount, newPaid)
 
         // Update sale with new payment info
         await db
@@ -2511,28 +2517,23 @@ export class DatabaseStorage implements IStorage {
           .where(eq(sales.id, saleId))
 
         // Record payment history with correct balance entries
-        try {
-          const paymentRecord = await this.recordPaymentHistory({
-            saleId,
-            customerPhone: sale.customerPhone,
-            amount,
-            previousBalance: previousBalance,
-            newBalance: newBalance,
-            paymentMethod: paymentMethod || "cash",
-            notes,
-          })
+        const paymentRecord = await this.recordPaymentHistory({
+          saleId,
+          customerPhone: sale.customerPhone,
+          amount,
+          previousBalance,
+          newBalance,
+          paymentMethod: paymentMethod || "cash",
+          notes,
+        })
 
-          console.log("[Payment Recorded Storage]", {
-            saleId,
-            amount,
-            previousBalance,
-            newBalance,
-            paymentRecordId: paymentRecord.id
-          })
-        } catch (paymentHistoryError) {
-          console.error("[Storage] Error recording payment history:", paymentHistoryError)
-          // Continue even if history recording fails
-        }
+        console.log("[Payment Recorded Storage]", {
+          saleId,
+          amount,
+          previousBalance,
+          newBalance,
+          paymentRecordId: paymentRecord.id
+        })
 
         // Sync customer account
         await this.syncCustomerAccount(sale.customerPhone)
@@ -2612,12 +2613,23 @@ export class DatabaseStorage implements IStorage {
     }
 
     // Update paid amount directly (for bill editing)
-    async updateSalePaidAmount(saleId: string, amountPaid: number, paymentStatus: string): Promise<ExtendedSale> {
+    async updateSalePaidAmount(saleId: string, amountPaid: number, _paymentStatus: string): Promise<ExtendedSale> {
+      const [sale] = await db.select().from(sales).where(eq(sales.id, saleId))
+      if (!sale) throw new Error("Sale not found")
+      const normalizedPaid = Math.round(amountPaid * 100) / 100
+      const totalAmount = Math.round(Number(sale.totalAmount) * 100) / 100
+      if (!Number.isFinite(normalizedPaid) || normalizedPaid < 0 || normalizedPaid > totalAmount) {
+        throw new Error("Amount paid must be between zero and the sale total")
+      }
+      const paymentStatus = sale.paymentStatus === "full_return"
+        ? "full_return"
+        : calculateSalePaymentStatus(totalAmount, normalizedPaid)
       await db.update(sales).set({
-        amountPaid: amountPaid.toString(),
+        amountPaid: normalizedPaid.toString(),
         paymentStatus,
       }).where(eq(sales.id, saleId))
 
+      await this.syncCustomerAccount(sale.customerPhone)
       const [updatedSale] = await db.select().from(sales).where(eq(sales.id, saleId))
 
       // AUTO-SYNC TRIGGER
