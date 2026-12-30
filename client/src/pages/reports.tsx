@@ -333,10 +333,6 @@ export default function Reports() {
     return filteredReturns.slice(0, visibleLimit);
   }, [filteredReturns, visibleLimit]);
 
-  const unpaidSales = useMemo(() => {
-    return filteredSales.filter((sale) => sale.paymentStatus !== "paid" && sale.paymentStatus !== "full_return");
-  }, [filteredSales]);
-
   const paidSales = useMemo(() => {
     return filteredSales.filter((sale) => sale.paymentStatus === "paid");
   }, [filteredSales]);
@@ -350,6 +346,13 @@ export default function Reports() {
     [allSales, returns],
   );
   const returnCreditsBySaleId = returnFinancialImpact.creditBySaleId;
+
+  const unpaidSales = useMemo(() => {
+    return filteredSales.filter((sale) => {
+      if (sale.paymentStatus === "paid" || sale.paymentStatus === "full_return") return false
+      return (returnFinancialImpact.outstandingBySaleId.get(sale.id) ?? 0) > 0
+    })
+  }, [filteredSales, returnFinancialImpact])
 
   const filteredSalesPaid = useMemo(() => {
     // Sum of amountPaid for active sales only (exclude full_return).
@@ -1504,7 +1507,7 @@ export default function Reports() {
                           {parseFloat(sale.amountPaid).toLocaleString("en-IN")}
                         </TableCell>
                         <TableCell className="py-2.5 text-sm text-rose-600 dark:text-rose-400 tabular-nums">
-                          {(parseFloat(sale.totalAmount) - parseFloat(sale.amountPaid)).toLocaleString("en-IN")}
+                          {(sale.paymentStatus === "full_return" ? 0 : Math.max(0, parseFloat(sale.totalAmount) - parseFloat(sale.amountPaid) - (returnCreditsBySaleId.get(sale.id) || 0))).toLocaleString("en-IN")}
                         </TableCell>
                         <TableCell className="py-2.5">{getPaymentStatusBadge(sale.paymentStatus)}</TableCell>
                         <TableCell className="py-2.5 text-xs text-slate-600 dark:text-slate-400">{formatDisplayDate(sale.createdAt)}</TableCell>
@@ -1586,7 +1589,7 @@ export default function Reports() {
                           {parseFloat(sale.amountPaid).toLocaleString("en-IN")}
                         </TableCell>
                         <TableCell className="py-2.5 text-sm text-rose-600 dark:text-rose-400 font-medium tabular-nums">
-                          {(parseFloat(sale.totalAmount) - parseFloat(sale.amountPaid)).toLocaleString("en-IN")}
+                          {(sale.paymentStatus === "full_return" ? 0 : Math.max(0, parseFloat(sale.totalAmount) - parseFloat(sale.amountPaid) - (returnCreditsBySaleId.get(sale.id) || 0))).toLocaleString("en-IN")}
                         </TableCell>
                         <TableCell className="py-2.5">{getPaymentStatusBadge(sale.paymentStatus)}</TableCell>
                         <TableCell className="py-2.5 text-xs text-slate-600 dark:text-slate-400">{sale.dueDate ? formatDisplayDate(sale.dueDate) : "Not set"}</TableCell>
