@@ -327,7 +327,11 @@ export default function CustomerStatement() {
     try {
       // Process each unpaid bill sequentially
       for (const sale of unpaidSales) {
-        const outstanding = roundNumber(safeParseFloat(sale.totalAmount) - getOriginalAmountPaid(sale))
+        const outstanding = Math.max(
+          0,
+          returnFinancialImpact.outstandingBySaleId.get(sale.id) ??
+            roundNumber(safeParseFloat(sale.totalAmount) - getOriginalAmountPaid(sale)),
+        )
         if (outstanding <= 0) continue
 
         try {
@@ -343,10 +347,8 @@ export default function CustomerStatement() {
         }
       }
 
-      // Invalidate queries to refresh data
-      queryClient.invalidateQueries({ queryKey: ["/api/customer", customerPhone, "statement"] })
-      queryClient.invalidateQueries({ queryKey: ["/api/sales/unpaid"] })
-      queryClient.invalidateQueries({ queryKey: ["/api/dashboard-stats"] })
+      // Refresh reports, statements, and account summaries after the payment ledger changes.
+      await queryClient.invalidateQueries()
 
       setClearAccountDialogOpen(false)
       setClearAccountMethod("cash")
