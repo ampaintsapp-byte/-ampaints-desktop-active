@@ -13,7 +13,7 @@ import {
 } from "@shared/schema"
 import { z } from "zod"
 import crypto from "crypto"
-import { calculateSalePaymentStatus } from "@shared/financials"
+import { calculateReturnFinancialImpact, calculateSalePaymentStatus } from "@shared/financials"
 
 // Rate limiting for admin PIN verification (prevent brute force)
 // NOTE: This is an in-memory implementation suitable for single-instance deployments.
