@@ -196,7 +196,7 @@ export default function UnpaidBills() {
       })
     },
     onError: (error: Error) => {
-      toast({ title: "Failed to add balance", variant: "destructive" })
+      toast({ title: "Failed to add due", variant: "destructive" })
     },
   })
 
