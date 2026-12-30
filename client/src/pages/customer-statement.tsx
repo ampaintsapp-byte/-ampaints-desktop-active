@@ -134,7 +134,7 @@ export default function CustomerStatement() {
   const [cashLoanDialogOpen, setCashLoanDialogOpen] = useState(false)
   const [cashLoanAmount, setCashLoanAmount] = useState("")
   const [cashLoanNotes, setCashLoanNotes] = useState("")
-  const [cashLoanDueDate, setCashLoanDueDate] = useState("")
+  const [cashLoanPaymentMethod, setCashLoanPaymentMethod] = useState("cash")
 
   const [deletePaymentDialogOpen, setDeletePaymentDialogOpen] = useState(false)
   const [paymentToDelete, setPaymentToDelete] = useState<PaymentHistoryWithSale | null>(null)
@@ -275,36 +275,51 @@ export default function CustomerStatement() {
     },
   })
 
-  const addCashLoanMutation = useMutation({
-    mutationFn: async (data: { amount: string; notes: string; dueDate: string | null }) => {
-      const customerName = allSales[0]?.customerName || "Customer"
-      const response = await apiRequest("POST", "/api/sales/manual-balance", {
-        customerName,
-        customerPhone,
-        totalAmount: data.amount,
-        dueDate: data.dueDate,
-        notes: data.notes || `Manual balance of Rs. ${data.amount}`,
-        isManualBalance: true,
-      })
-      return response.json()
+  const recordAccountPaymentMutation = useMutation({
+    mutationFn: async (data: { amount: number; notes: string; paymentMethod: string }) => {
+      const sortedBills = [...unpaidSales].sort(
+        (left, right) => safeParseDate(left.createdAt).getTime() - safeParseDate(right.createdAt).getTime(),
+      )
+      let remaining = data.amount
+
+      for (const sale of sortedBills) {
+        if (remaining <= 0) break
+        const outstanding = Math.max(
+          0,
+          returnFinancialImpact.outstandingBySaleId.get(sale.id) ??
+            roundNumber(safeParseFloat(sale.totalAmount) - getOriginalAmountPaid(sale)),
+        )
+        if (outstanding <= 0) continue
+
+        const paymentForBill = Math.min(outstanding, remaining)
+        const response = await apiRequest("POST", `/api/sales/${sale.id}/payment`, {
+          amount: paymentForBill,
+          paymentMethod: data.paymentMethod,
+          notes: data.notes || "Account payment",
+        })
+        await response.json()
+        remaining = roundNumber(remaining - paymentForBill)
+      }
+
+      if (remaining > 0.01) {
+        throw new Error("Some payment amount could not be allocated. Please check the account balance.")
+      }
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/customer", customerPhone, "statement"] })
-      queryClient.invalidateQueries({ queryKey: ["/api/sales/unpaid"] })
-      queryClient.invalidateQueries({ queryKey: ["/api/dashboard-stats"] })
+    onSuccess: async () => {
+      await queryClient.invalidateQueries()
       setCashLoanDialogOpen(false)
       setCashLoanAmount("")
       setCashLoanNotes("")
-      setCashLoanDueDate("")
       toast({
-        title: "Manual Balance Added",
-        description: "Manual balance has been added to customer account.",
+        title: "Payment Recorded",
+        description: "Received payment was credited to the customer's account and reduced the due balance.",
       })
     },
     onError: (error: Error) => {
+      queryClient.invalidateQueries()
       toast({
-        title: "Error",
-        description: error.message || "Failed to add manual balance",
+        title: "Payment Error",
+        description: error.message || "Failed to record payment",
         variant: "destructive",
       })
     },
@@ -671,29 +686,29 @@ export default function CustomerStatement() {
   }
 
   const handleAddCashLoan = () => {
-    if (!cashLoanAmount) {
-      toast({
-        title: "Invalid Amount",
-        description: "Please enter an amount for the manual balance",
-        variant: "destructive",
-      })
-      return
-    }
-
     const amount = Number.parseFloat(cashLoanAmount)
-    if (isNaN(amount) || amount <= 0) {
+    if (!Number.isFinite(amount) || amount <= 0) {
       toast({
         title: "Invalid Amount",
-        description: "Please enter a valid amount",
+        description: "Please enter a valid payment amount",
         variant: "destructive",
       })
       return
     }
 
-    addCashLoanMutation.mutate({
-      amount: cashLoanAmount,
+    if (amount > stats.totalOutstanding) {
+      toast({
+        title: "Payment exceeds due balance",
+        description: `Outstanding: Rs. ${Math.max(0, stats.totalOutstanding).toLocaleString()}`,
+        variant: "destructive",
+      })
+      return
+    }
+
+    recordAccountPaymentMutation.mutate({
+      amount: roundNumber(amount),
       notes: cashLoanNotes,
-      dueDate: cashLoanDueDate || null,
+      paymentMethod: cashLoanPaymentMethod,
     })
   }
 
@@ -1313,7 +1328,7 @@ Thank you for your business!`
               data-testid="button-add-cash-loan"
             >
               <Plus className="h-4 w-4" />
-              Add Balance
+              Record Payment
             </Button>
             <Button
               onClick={generateBankStatement}
@@ -2350,10 +2365,10 @@ Thank you for your business!`
         <DialogContent>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Landmark className="h-5 w-5" />
-              Add Manual Balance
+              <Wallet className="h-5 w-5" />
+              Record Received Payment
             </DialogTitle>
-            <DialogDescription>Add a manual balance entry to the customer's account</DialogDescription>
+            <DialogDescription>This payment will be credited to the account and reduce the outstanding due.</DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <div className="space-y-2">
@@ -2367,13 +2382,18 @@ Thank you for your business!`
               />
             </div>
             <div className="space-y-2">
-              <Label>Due Date (Optional)</Label>
-              <Input
-                type="date"
-                value={cashLoanDueDate}
-                onChange={(e) => setCashLoanDueDate(e.target.value)}
-                data-testid="input-loan-date"
-              />
+              <Label>Payment Method</Label>
+              <Select value={cashLoanPaymentMethod} onValueChange={setCashLoanPaymentMethod}>
+                <SelectTrigger data-testid="select-account-payment-method">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="cash">Cash</SelectItem>
+                  <SelectItem value="bank">Bank Transfer</SelectItem>
+                  <SelectItem value="easypaisa">Easypaisa</SelectItem>
+                  <SelectItem value="jazzcash">JazzCash</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             <div className="space-y-2">
               <Label>Notes (Optional)</Label>
@@ -2389,8 +2409,8 @@ Thank you for your business!`
             <Button variant="outline" onClick={() => setCashLoanDialogOpen(false)}>
               Cancel
             </Button>
-            <Button onClick={handleAddCashLoan} disabled={addCashLoanMutation.isPending} data-testid="button-add-loan">
-              {addCashLoanMutation.isPending ? "Adding..." : "Add Balance"}
+            <Button onClick={handleAddCashLoan} disabled={recordAccountPaymentMutation.isPending} data-testid="button-record-account-payment">
+              {recordAccountPaymentMutation.isPending ? "Recording..." : "Record Payment"}
             </Button>
           </DialogFooter>
         </DialogContent>
