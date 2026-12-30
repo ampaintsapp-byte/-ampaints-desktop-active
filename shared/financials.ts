@@ -35,6 +35,19 @@ function timestamp(value: string | number | Date | null | undefined): number {
   return value ? new Date(value).getTime() : 0
 }
 
+export type SalePaymentStatus = "paid" | "partial" | "unpaid"
+
+export function calculateSalePaymentStatus(
+  totalAmount: string | number,
+  amountPaid: string | number,
+): SalePaymentStatus {
+  const total = roundAmount(Math.max(0, amount(totalAmount)))
+  const paid = roundAmount(Math.max(0, amount(amountPaid)))
+
+  if (paid <= 0) return "unpaid"
+  return paid >= total ? "paid" : "partial"
+}
+
 export function calculateReturnFinancialImpact(
   sales: FinancialSale[],
   returns: FinancialReturn[],
