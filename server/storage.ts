@@ -2008,8 +2008,20 @@ export class DatabaseStorage implements IStorage {
       }
 
       const oldAmount = Number.parseFloat(existing.amount)
-      const newAmount = data.amount !== undefined ? data.amount : oldAmount
+      const newAmount = data.amount !== undefined ? Math.round(data.amount * 100) / 100 : oldAmount
+      if (!Number.isFinite(newAmount) || newAmount <= 0) {
+        throw new Error("Payment amount must be a positive number")
+      }
       const amountDifference = newAmount - oldAmount
+      const [saleForValidation] = await db.select().from(sales).where(eq(sales.id, existing.saleId))
+      if (saleForValidation && amountDifference !== 0) {
+        const totalAmount = Number(saleForValidation.totalAmount)
+        const currentPaid = Number(saleForValidation.amountPaid)
+        const proposedPaid = Math.round((currentPaid + amountDifference) * 100) / 100
+        if (!Number.isFinite(proposedPaid) || proposedPaid < 0 || proposedPaid > totalAmount) {
+          throw new Error("Updated payment would put the sale paid amount outside its valid range")
+        }
+      }
 
       const updateData: any = {}
       if (data.amount !== undefined) {
@@ -2031,14 +2043,7 @@ export class DatabaseStorage implements IStorage {
           const currentPaid = Number.parseFloat(sale.amountPaid)
           const newPaid = Math.max(0, currentPaid + amountDifference)
 
-          let newPaymentStatus: string
-          if (newPaid >= totalAmount) {
-            newPaymentStatus = "paid"
-          } else if (newPaid > 0) {
-            newPaymentStatus = "partial"
-          } else {
-            newPaymentStatus = "unpaid"
-          }
+          const newPaymentStatus = calculateSalePaymentStatus(totalAmount, newPaid)
 
           await db
             .update(sales)
@@ -2053,6 +2058,7 @@ export class DatabaseStorage implements IStorage {
       const [updated] = await db.select().from(paymentHistory).where(eq(paymentHistory.id, id))
 
       // AUTO-SYNC TRIGGER
+      if (existing.customerPhone) await this.syncCustomerAccount(existing.customerPhone)
       this.detectChanges("payments")
       this.detectChanges("sales")
 
@@ -2075,14 +2081,7 @@ export class DatabaseStorage implements IStorage {
         const currentPaid = Number.parseFloat(sale.amountPaid)
         const newPaid = Math.max(0, currentPaid - deletedAmount)
 
-        let newPaymentStatus: string
-        if (newPaid >= totalAmount) {
-          newPaymentStatus = "paid"
-        } else if (newPaid > 0) {
-          newPaymentStatus = "partial"
-        } else {
-          newPaymentStatus = "unpaid"
-        }
+        const newPaymentStatus = calculateSalePaymentStatus(totalAmount, newPaid)
 
         await db
           .update(sales)
@@ -2093,6 +2092,7 @@ export class DatabaseStorage implements IStorage {
           .where(eq(sales.id, existing.saleId))
       }
 
+      if (existing.customerPhone) await this.syncCustomerAccount(existing.customerPhone)
       // AUTO-SYNC TRIGGER
       this.detectChanges("payments")
       this.detectChanges("sales")
