@@ -2079,7 +2079,7 @@ export class DatabaseStorage implements IStorage {
       if (sale) {
         const totalAmount = Number.parseFloat(sale.totalAmount)
         const currentPaid = Number.parseFloat(sale.amountPaid)
-        const newPaid = Math.max(0, currentPaid - deletedAmount)
+        const newPaid = Math.round(Math.max(0, currentPaid - deletedAmount) * 100) / 100
 
         const newPaymentStatus = calculateSalePaymentStatus(totalAmount, newPaid)
 
@@ -2501,8 +2501,8 @@ export class DatabaseStorage implements IStorage {
         }
 
         // Calculate new values
-        const newPaid = currentPaid + amount
-        const newBalance = Math.max(0, totalAmount - newPaid)
+        const newPaid = Math.round((currentPaid + amount) * 100) / 100
+        const newBalance = Math.round(Math.max(0, totalAmount - newPaid) * 100) / 100
 
         // Determine payment status
         const paymentStatus = calculateSalePaymentStatus(totalAmount, newPaid)
@@ -3907,7 +3907,23 @@ export class DatabaseStorage implements IStorage {
       try {
         const consolidatedData = await this.getConsolidatedCustomerAccount(customerPhone)
         if (!consolidatedData) {
-          console.log(`[Storage] No sales found for customer ${customerPhone}, skipping sync`)
+          const existing = await db
+            .select()
+            .from(customerAccounts)
+            .where(eq(customerAccounts.customerPhone, customerPhone))
+          if (existing.length > 0) {
+            await db
+              .update(customerAccounts)
+              .set({
+                totalPurchased: "0",
+                totalPaid: "0",
+                currentBalance: "0",
+                lastTransactionDate: Date.now(),
+                updatedAt: new Date(),
+              })
+              .where(eq(customerAccounts.customerPhone, customerPhone))
+            this.detectChanges("customer_accounts")
+          }
           return
         }
 
