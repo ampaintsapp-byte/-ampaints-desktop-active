@@ -335,6 +335,7 @@ export interface IStorage {
     paymentStatus: "paid" | "partial" | "unpaid"
   } | null>
   syncCustomerAccount(customerPhone: string): Promise<void>
+  reconcileAccountData(): Promise<void>
 
   // NEW: STOCK MOVEMENT SUMMARY
   updateStockMovementSummary(colorId: string, dateStr: string): Promise<void>
@@ -3995,6 +3996,27 @@ export class DatabaseStorage implements IStorage {
       } catch (error) {
         console.error("[Storage] Error syncing customer account:", error)
         throw error
+      }
+    }
+
+    async reconcileAccountData(): Promise<void> {
+      const allSales = await this.getSales()
+      const customerPhones = new Set(allSales.map((sale) => sale.customerPhone).filter(Boolean))
+      const existingAccounts = await db.select().from(customerAccounts)
+      for (const account of existingAccounts) customerPhones.add(account.customerPhone)
+
+      for (const sale of allSales) {
+        if (sale.paymentStatus !== "full_return") {
+          const paymentStatus = calculateSalePaymentStatus(sale.totalAmount, sale.amountPaid)
+          if (paymentStatus !== sale.paymentStatus) {
+            await db.update(sales).set({ paymentStatus }).where(eq(sales.id, sale.id))
+          }
+        }
+        await this.reconcilePaymentHistoryBalances(sale.id)
+      }
+
+      for (const customerPhone of customerPhones) {
+        await this.syncCustomerAccount(customerPhone)
       }
     }
 
