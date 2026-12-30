@@ -1994,6 +1994,35 @@ export class DatabaseStorage implements IStorage {
         .orderBy(desc(paymentHistory.createdAt))
     }
 
+    private async reconcilePaymentHistoryBalances(saleId: string): Promise<void> {
+      const [sale] = await db.select().from(sales).where(eq(sales.id, saleId))
+      if (!sale) return
+
+      const records = await db
+        .select()
+        .from(paymentHistory)
+        .where(eq(paymentHistory.saleId, saleId))
+        .orderBy(paymentHistory.createdAt)
+
+      const totalAmount = Math.max(0, Number(sale.totalAmount) || 0)
+      const amountPaid = Math.max(0, Number(sale.amountPaid) || 0)
+      const recoveryTotal = records.reduce((sum, record) => sum + (Number(record.amount) || 0), 0)
+      // amountPaid includes the original POS payment plus later recoveries.
+      let balance = Math.max(0, totalAmount - Math.max(0, amountPaid - recoveryTotal))
+
+      for (const record of records) {
+        const previousBalance = Math.round(balance * 100) / 100
+        balance = Math.round(Math.max(0, balance - (Number(record.amount) || 0)) * 100) / 100
+        await db
+          .update(paymentHistory)
+          .set({
+            previousBalance: previousBalance.toString(),
+            newBalance: balance.toString(),
+          })
+          .where(eq(paymentHistory.id, record.id))
+      }
+    }
+
     async updatePaymentHistory(
       id: string,
       data: {
@@ -2055,6 +2084,7 @@ export class DatabaseStorage implements IStorage {
         }
       }
 
+      await this.reconcilePaymentHistoryBalances(existing.saleId)
       const [updated] = await db.select().from(paymentHistory).where(eq(paymentHistory.id, id))
 
       // AUTO-SYNC TRIGGER
@@ -2092,6 +2122,7 @@ export class DatabaseStorage implements IStorage {
           .where(eq(sales.id, existing.saleId))
       }
 
+      await this.reconcilePaymentHistoryBalances(existing.saleId)
       if (existing.customerPhone) await this.syncCustomerAccount(existing.customerPhone)
       // AUTO-SYNC TRIGGER
       this.detectChanges("payments")
@@ -2543,6 +2574,7 @@ export class DatabaseStorage implements IStorage {
           newBalance,
           paymentRecordId: paymentRecord.id
         })
+        await this.reconcilePaymentHistoryBalances(saleId)
 
         // Sync customer account
         await this.syncCustomerAccount(sale.customerPhone)
