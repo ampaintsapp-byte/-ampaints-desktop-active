@@ -239,6 +239,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Start rate limiting cleanup
   startPinCleanup()
 
+  // Normalize legacy payment statuses, payment snapshots, and customer totals
+  // before the API starts serving account data.
+  await storage.reconcileAccountData()
+
   // Products - with caching
   app.get("/api/products", async (_req, res) => {
     try {
