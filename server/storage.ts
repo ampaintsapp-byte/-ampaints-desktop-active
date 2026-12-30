@@ -2571,8 +2571,10 @@ export class DatabaseStorage implements IStorage {
         const newPaid = Math.round((currentPaid + amount) * 100) / 100
         const newBalance = Math.round(Math.max(0, previousBalance - amount) * 100) / 100
 
-        // Determine payment status
-        const paymentStatus = calculateSalePaymentStatus(totalAmount, newPaid)
+        // A return credit can settle a bill even when gross paid is below its total.
+        const paymentStatus = newBalance <= 0
+          ? "paid"
+          : calculateSalePaymentStatus(totalAmount, newPaid)
 
         // Update sale with new payment info
         await db
