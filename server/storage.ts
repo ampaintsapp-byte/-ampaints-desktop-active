@@ -2004,23 +2004,52 @@ export class DatabaseStorage implements IStorage {
         .from(paymentHistory)
         .where(eq(paymentHistory.saleId, saleId))
         .orderBy(paymentHistory.createdAt)
-
+      const saleReturns = (await this.getReturnsByCustomerPhone(sale.customerPhone))
+        .filter((record) => record.saleId === saleId && (record.status == null || record.status === "completed"))
       const totalAmount = Math.max(0, Number(sale.totalAmount) || 0)
       const amountPaid = Math.max(0, Number(sale.amountPaid) || 0)
       const recoveryTotal = records.reduce((sum, record) => sum + (Number(record.amount) || 0), 0)
-      // amountPaid includes the original POS payment plus later recoveries.
-      let balance = Math.max(0, totalAmount - Math.max(0, amountPaid - recoveryTotal))
+      const events: Array<{ kind: "payment" | "return"; createdAt: number; id: string; record: any }> = [
+        ...records.map((record) => ({
+          kind: "payment" as const,
+          createdAt: new Date(record.createdAt).getTime(),
+          id: record.id,
+          record,
+        })),
+        ...saleReturns.map((record) => ({
+          kind: "return" as const,
+          createdAt: new Date(record.createdAt).getTime(),
+          id: record.id,
+          record,
+        })),
+      ].sort((left, right) =>
+        left.createdAt - right.createdAt ||
+        (left.kind === right.kind
+          ? left.id.localeCompare(right.id)
+          : left.kind === "return" ? -1 : 1),
+      )
 
-      for (const record of records) {
-        const previousBalance = Math.round(balance * 100) / 100
-        balance = Math.round(Math.max(0, balance - (Number(record.amount) || 0)) * 100) / 100
+      // amountPaid includes the original POS payment plus later recoveries.
+      let balance = Math.round((totalAmount - Math.max(0, amountPaid - recoveryTotal)) * 100) / 100
+      for (const event of events) {
+        if (event.kind === "return") {
+          const refund = Math.max(0, Number(event.record.totalRefund) || 0)
+          const credit = event.record.refundMethod === "credit"
+            ? refund
+            : Math.min(refund, Math.max(0, balance))
+          balance = Math.round((balance - credit) * 100) / 100
+          continue
+        }
+
+        const previousBalance = Math.max(0, Math.round(balance * 100) / 100)
+        balance = Math.round(Math.max(0, previousBalance - (Number(event.record.amount) || 0)) * 100) / 100
         await db
           .update(paymentHistory)
           .set({
             previousBalance: previousBalance.toString(),
             newBalance: balance.toString(),
           })
-          .where(eq(paymentHistory.id, record.id))
+          .where(eq(paymentHistory.id, event.record.id))
       }
     }
 
