@@ -2582,6 +2582,7 @@ export class DatabaseStorage implements IStorage {
         createdAt: new Date(),
       }
       await db.insert(sales).values(sale)
+      await this.syncCustomerAccount(sale.customerPhone)
 
       // AUTO-SYNC TRIGGER
       this.detectChanges("sales")
@@ -2685,6 +2686,7 @@ export class DatabaseStorage implements IStorage {
         })
         .where(eq(sales.id, saleId))
 
+      await this.syncCustomerAccount(sale.customerPhone)
       // AUTO-SYNC TRIGGER
       this.detectChanges("sales")
 
@@ -2726,14 +2728,7 @@ export class DatabaseStorage implements IStorage {
         const [sale] = await db.select().from(sales).where(eq(sales.id, saleId))
         const amountPaid = Number.parseFloat(sale.amountPaid)
 
-        let paymentStatus: string
-        if (amountPaid >= newTotal) {
-          paymentStatus = "paid"
-        } else if (amountPaid > 0) {
-          paymentStatus = "partial"
-        } else {
-          paymentStatus = "unpaid"
-        }
+        const paymentStatus = calculateSalePaymentStatus(newTotal, amountPaid)
 
         await db
           .update(sales)
@@ -2743,6 +2738,7 @@ export class DatabaseStorage implements IStorage {
           })
           .where(eq(sales.id, saleId))
 
+        await this.syncCustomerAccount(sale.customerPhone)
         // AUTO-SYNC TRIGGER
         this.detectChanges("sales")
 
@@ -2795,11 +2791,13 @@ export class DatabaseStorage implements IStorage {
         })
         .where(eq(sales.id, saleId))
 
+      await this.syncCustomerAccount(sale.customerPhone)
       // AUTO-SYNC TRIGGER
       this.detectChanges("sales")
     }
 
     async deleteSale(saleId: string): Promise<void> {
+      const [sale] = await db.select().from(sales).where(eq(sales.id, saleId))
       const items = await db.select().from(saleItems).where(eq(saleItems.saleId, saleId))
 
       for (const item of items) {
@@ -2814,6 +2812,7 @@ export class DatabaseStorage implements IStorage {
       await db.delete(saleItems).where(eq(saleItems.saleId, saleId))
       await db.delete(paymentHistory).where(eq(paymentHistory.saleId, saleId))
       await db.delete(sales).where(eq(sales.id, saleId))
+      if (sale) await this.syncCustomerAccount(sale.customerPhone)
 
       // AUTO-SYNC TRIGGER
       this.detectChanges("sales")
