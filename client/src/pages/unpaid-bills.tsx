@@ -188,8 +188,8 @@ export default function UnpaidBills() {
       await queryClient.invalidateQueries()
       await refetchAllSales()
       toast({
-        title: "Balance added",
-        description: "New pending balance has been created.",
+        title: "New due added",
+        description: "The amount was added to the customer’s outstanding balance.",
       })
       setManualBalanceDialogOpen(false)
       setManualBalanceForm({
@@ -874,7 +874,7 @@ export default function UnpaidBills() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Plus className="h-5 w-5 text-blue-600" />
-              Add Pending Balance
+              Add New Due
             </DialogTitle>
             <DialogDescription>
               This creates a new unpaid amount and increases the customer’s due. To record money received, use Record Payment on that customer’s card.
