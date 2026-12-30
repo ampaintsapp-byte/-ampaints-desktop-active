@@ -44,8 +44,8 @@ export function calculateSalePaymentStatus(
   const total = roundAmount(Math.max(0, amount(totalAmount)))
   const paid = roundAmount(Math.max(0, amount(amountPaid)))
 
-  if (paid <= 0) return "unpaid"
-  return paid >= total ? "paid" : "partial"
+  if (total <= 0 || paid >= total) return "paid"
+  return paid <= 0 ? "unpaid" : "partial"
 }
 
 export function calculateReturnFinancialImpact(
