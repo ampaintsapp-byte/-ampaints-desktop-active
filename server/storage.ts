@@ -2070,7 +2070,7 @@ export class DatabaseStorage implements IStorage {
         if (sale) {
           const totalAmount = Number.parseFloat(sale.totalAmount)
           const currentPaid = Number.parseFloat(sale.amountPaid)
-          const newPaid = Math.max(0, currentPaid + amountDifference)
+          const newPaid = Math.round(Math.max(0, currentPaid + amountDifference) * 100) / 100
 
           const newPaymentStatus = calculateSalePaymentStatus(totalAmount, newPaid)
 
@@ -2671,6 +2671,7 @@ export class DatabaseStorage implements IStorage {
         paymentStatus,
       }).where(eq(sales.id, saleId))
 
+      await this.reconcilePaymentHistoryBalances(saleId)
       await this.syncCustomerAccount(sale.customerPhone)
       const [updatedSale] = await db.select().from(sales).where(eq(sales.id, saleId))
 
@@ -2720,6 +2721,7 @@ export class DatabaseStorage implements IStorage {
         })
         .where(eq(sales.id, saleId))
 
+      await this.reconcilePaymentHistoryBalances(saleId)
       await this.syncCustomerAccount(sale.customerPhone)
       // AUTO-SYNC TRIGGER
       this.detectChanges("sales")
@@ -2772,6 +2774,7 @@ export class DatabaseStorage implements IStorage {
           })
           .where(eq(sales.id, saleId))
 
+        await this.reconcilePaymentHistoryBalances(saleId)
         await this.syncCustomerAccount(sale.customerPhone)
         // AUTO-SYNC TRIGGER
         this.detectChanges("sales")
@@ -2818,6 +2821,7 @@ export class DatabaseStorage implements IStorage {
         })
         .where(eq(sales.id, saleId))
 
+      await this.reconcilePaymentHistoryBalances(saleId)
       await this.syncCustomerAccount(sale.customerPhone)
       // AUTO-SYNC TRIGGER
       this.detectChanges("sales")
