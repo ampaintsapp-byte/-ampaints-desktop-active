@@ -45,7 +45,7 @@ import {
 } from "@shared/schema"
 import { db } from "./db"
 import { eq, desc, sql, and, gt } from "drizzle-orm"
-import { calculateCustomerOutstanding, getReturnItemRefund } from "@shared/financials"
+import { calculateCustomerOutstanding, calculateSalePaymentStatus, getReturnItemRefund } from "@shared/financials"
 
 // FIXED: Extended interfaces with missing properties
 interface ExtendedSale extends Sale {
@@ -335,6 +335,7 @@ export interface IStorage {
     paymentStatus: "paid" | "partial" | "unpaid"
   } | null>
   syncCustomerAccount(customerPhone: string): Promise<void>
+  reconcileAccountData(): Promise<void>
 
   // NEW: STOCK MOVEMENT SUMMARY
   updateStockMovementSummary(colorId: string, dateStr: string): Promise<void>
@@ -1994,6 +1995,35 @@ export class DatabaseStorage implements IStorage {
         .orderBy(desc(paymentHistory.createdAt))
     }
 
+    private async reconcilePaymentHistoryBalances(saleId: string): Promise<void> {
+      const [sale] = await db.select().from(sales).where(eq(sales.id, saleId))
+      if (!sale) return
+
+      const records = await db
+        .select()
+        .from(paymentHistory)
+        .where(eq(paymentHistory.saleId, saleId))
+        .orderBy(paymentHistory.createdAt)
+
+      const totalAmount = Math.max(0, Number(sale.totalAmount) || 0)
+      const amountPaid = Math.max(0, Number(sale.amountPaid) || 0)
+      const recoveryTotal = records.reduce((sum, record) => sum + (Number(record.amount) || 0), 0)
+      // amountPaid includes the original POS payment plus later recoveries.
+      let balance = Math.max(0, totalAmount - Math.max(0, amountPaid - recoveryTotal))
+
+      for (const record of records) {
+        const previousBalance = Math.round(balance * 100) / 100
+        balance = Math.round(Math.max(0, balance - (Number(record.amount) || 0)) * 100) / 100
+        await db
+          .update(paymentHistory)
+          .set({
+            previousBalance: previousBalance.toString(),
+            newBalance: balance.toString(),
+          })
+          .where(eq(paymentHistory.id, record.id))
+      }
+    }
+
     async updatePaymentHistory(
       id: string,
       data: {
@@ -2008,8 +2038,20 @@ export class DatabaseStorage implements IStorage {
       }
 
       const oldAmount = Number.parseFloat(existing.amount)
-      const newAmount = data.amount !== undefined ? data.amount : oldAmount
+      const newAmount = data.amount !== undefined ? Math.round(data.amount * 100) / 100 : oldAmount
+      if (!Number.isFinite(newAmount) || newAmount <= 0) {
+        throw new Error("Payment amount must be a positive number")
+      }
       const amountDifference = newAmount - oldAmount
+      const [saleForValidation] = await db.select().from(sales).where(eq(sales.id, existing.saleId))
+      if (saleForValidation && amountDifference !== 0) {
+        const totalAmount = Number(saleForValidation.totalAmount)
+        const currentPaid = Number(saleForValidation.amountPaid)
+        const proposedPaid = Math.round((currentPaid + amountDifference) * 100) / 100
+        if (!Number.isFinite(proposedPaid) || proposedPaid < 0 || proposedPaid > totalAmount) {
+          throw new Error("Updated payment would put the sale paid amount outside its valid range")
+        }
+      }
 
       const updateData: any = {}
       if (data.amount !== undefined) {
@@ -2029,16 +2071,9 @@ export class DatabaseStorage implements IStorage {
         if (sale) {
           const totalAmount = Number.parseFloat(sale.totalAmount)
           const currentPaid = Number.parseFloat(sale.amountPaid)
-          const newPaid = Math.max(0, currentPaid + amountDifference)
+          const newPaid = Math.round(Math.max(0, currentPaid + amountDifference) * 100) / 100
 
-          let newPaymentStatus: string
-          if (newPaid >= totalAmount) {
-            newPaymentStatus = "paid"
-          } else if (newPaid > 0) {
-            newPaymentStatus = "partial"
-          } else {
-            newPaymentStatus = "unpaid"
-          }
+          const newPaymentStatus = calculateSalePaymentStatus(totalAmount, newPaid)
 
           await db
             .update(sales)
@@ -2050,9 +2085,11 @@ export class DatabaseStorage implements IStorage {
         }
       }
 
+      await this.reconcilePaymentHistoryBalances(existing.saleId)
       const [updated] = await db.select().from(paymentHistory).where(eq(paymentHistory.id, id))
 
       // AUTO-SYNC TRIGGER
+      if (existing.customerPhone) await this.syncCustomerAccount(existing.customerPhone)
       this.detectChanges("payments")
       this.detectChanges("sales")
 
@@ -2073,16 +2110,9 @@ export class DatabaseStorage implements IStorage {
       if (sale) {
         const totalAmount = Number.parseFloat(sale.totalAmount)
         const currentPaid = Number.parseFloat(sale.amountPaid)
-        const newPaid = Math.max(0, currentPaid - deletedAmount)
+        const newPaid = Math.round(Math.max(0, currentPaid - deletedAmount) * 100) / 100
 
-        let newPaymentStatus: string
-        if (newPaid >= totalAmount) {
-          newPaymentStatus = "paid"
-        } else if (newPaid > 0) {
-          newPaymentStatus = "partial"
-        } else {
-          newPaymentStatus = "unpaid"
-        }
+        const newPaymentStatus = calculateSalePaymentStatus(totalAmount, newPaid)
 
         await db
           .update(sales)
@@ -2093,6 +2123,8 @@ export class DatabaseStorage implements IStorage {
           .where(eq(sales.id, existing.saleId))
       }
 
+      await this.reconcilePaymentHistoryBalances(existing.saleId)
+      if (existing.customerPhone) await this.syncCustomerAccount(existing.customerPhone)
       // AUTO-SYNC TRIGGER
       this.detectChanges("payments")
       this.detectChanges("sales")
@@ -2369,12 +2401,22 @@ export class DatabaseStorage implements IStorage {
     }
 
     async createSale(insertSale: ExtendedInsertSale, items: InsertSaleItem[]): Promise<ExtendedSale> {
+      const totalAmount = Number(insertSale.totalAmount)
+      const amountPaid = Number(insertSale.amountPaid)
+      if (!Number.isFinite(totalAmount) || totalAmount < 0 ||
+          !Number.isFinite(amountPaid) || amountPaid < 0 || amountPaid > totalAmount) {
+        throw new Error("Amount paid must be between zero and the sale total")
+      }
+      const normalizedTotal = Math.round(totalAmount * 100) / 100
+      const normalizedPaid = Math.round(amountPaid * 100) / 100
       const sale: ExtendedSale = {
         id: crypto.randomUUID(),
         ...insertSale,
-        totalAmount:
-          typeof insertSale.totalAmount === "number" ? insertSale.totalAmount.toString() : insertSale.totalAmount,
-        amountPaid: typeof insertSale.amountPaid === "number" ? insertSale.amountPaid.toString() : insertSale.amountPaid,
+        totalAmount: normalizedTotal.toString(),
+        amountPaid: normalizedPaid.toString(),
+        paymentStatus: insertSale.paymentStatus === "full_return"
+          ? "full_return"
+          : calculateSalePaymentStatus(normalizedTotal, normalizedPaid),
         dueDate: insertSale.dueDate || null,
         isManualBalance: insertSale.isManualBalance || false,
         notes: insertSale.notes || null,
@@ -2444,6 +2486,8 @@ export class DatabaseStorage implements IStorage {
         }
       }
 
+      await this.syncCustomerAccount(sale.customerPhone)
+
       // AUTO-SYNC TRIGGER
       this.detectChanges("sales")
 
@@ -2458,10 +2502,11 @@ export class DatabaseStorage implements IStorage {
       notes?: string,
     ): Promise<ExtendedSale> {
       try {
-        // Validate input
-        if (amount <= 0) {
-          throw new Error("Payment amount must be greater than 0")
+        // Validate input before mutating either the sale or its payment ledger.
+        if (!Number.isFinite(amount) || amount <= 0) {
+          throw new Error("Payment amount must be a positive number")
         }
+        amount = Math.round(amount * 100) / 100
 
         // Get sale details
         const [sale] = await db.select().from(sales).where(eq(sales.id, saleId))
@@ -2488,18 +2533,11 @@ export class DatabaseStorage implements IStorage {
         }
 
         // Calculate new values
-        const newPaid = currentPaid + amount
-        const newBalance = Math.max(0, totalAmount - newPaid)
+        const newPaid = Math.round((currentPaid + amount) * 100) / 100
+        const newBalance = Math.round(Math.max(0, totalAmount - newPaid) * 100) / 100
 
         // Determine payment status
-        let paymentStatus: string
-        if (newPaid >= totalAmount) {
-          paymentStatus = "paid"
-        } else if (newPaid > 0) {
-          paymentStatus = "partial"
-        } else {
-          paymentStatus = "unpaid"
-        }
+        const paymentStatus = calculateSalePaymentStatus(totalAmount, newPaid)
 
         // Update sale with new payment info
         await db
@@ -2511,28 +2549,33 @@ export class DatabaseStorage implements IStorage {
           .where(eq(sales.id, saleId))
 
         // Record payment history with correct balance entries
+        let paymentRecord: PaymentHistory
         try {
-          const paymentRecord = await this.recordPaymentHistory({
+          paymentRecord = await this.recordPaymentHistory({
             saleId,
             customerPhone: sale.customerPhone,
             amount,
-            previousBalance: previousBalance,
-            newBalance: newBalance,
+            previousBalance,
+            newBalance,
             paymentMethod: paymentMethod || "cash",
             notes,
           })
-
-          console.log("[Payment Recorded Storage]", {
-            saleId,
-            amount,
-            previousBalance,
-            newBalance,
-            paymentRecordId: paymentRecord.id
-          })
-        } catch (paymentHistoryError) {
-          console.error("[Storage] Error recording payment history:", paymentHistoryError)
-          // Continue even if history recording fails
+        } catch (historyError) {
+          await db
+            .update(sales)
+            .set({ amountPaid: sale.amountPaid, paymentStatus: sale.paymentStatus })
+            .where(eq(sales.id, saleId))
+          throw historyError
         }
+
+        console.log("[Payment Recorded Storage]", {
+          saleId,
+          amount,
+          previousBalance,
+          newBalance,
+          paymentRecordId: paymentRecord.id
+        })
+        await this.reconcilePaymentHistoryBalances(saleId)
 
         // Sync customer account
         await this.syncCustomerAccount(sale.customerPhone)
@@ -2581,6 +2624,7 @@ export class DatabaseStorage implements IStorage {
         createdAt: new Date(),
       }
       await db.insert(sales).values(sale)
+      await this.syncCustomerAccount(sale.customerPhone)
 
       // AUTO-SYNC TRIGGER
       this.detectChanges("sales")
@@ -2612,12 +2656,24 @@ export class DatabaseStorage implements IStorage {
     }
 
     // Update paid amount directly (for bill editing)
-    async updateSalePaidAmount(saleId: string, amountPaid: number, paymentStatus: string): Promise<ExtendedSale> {
+    async updateSalePaidAmount(saleId: string, amountPaid: number, _paymentStatus: string): Promise<ExtendedSale> {
+      const [sale] = await db.select().from(sales).where(eq(sales.id, saleId))
+      if (!sale) throw new Error("Sale not found")
+      const normalizedPaid = Math.round(amountPaid * 100) / 100
+      const totalAmount = Math.round(Number(sale.totalAmount) * 100) / 100
+      if (!Number.isFinite(normalizedPaid) || normalizedPaid < 0 || normalizedPaid > totalAmount) {
+        throw new Error("Amount paid must be between zero and the sale total")
+      }
+      const paymentStatus = sale.paymentStatus === "full_return"
+        ? "full_return"
+        : calculateSalePaymentStatus(totalAmount, normalizedPaid)
       await db.update(sales).set({
-        amountPaid: amountPaid.toString(),
+        amountPaid: normalizedPaid.toString(),
         paymentStatus,
       }).where(eq(sales.id, saleId))
 
+      await this.reconcilePaymentHistoryBalances(saleId)
+      await this.syncCustomerAccount(sale.customerPhone)
       const [updatedSale] = await db.select().from(sales).where(eq(sales.id, saleId))
 
       // AUTO-SYNC TRIGGER
@@ -2656,14 +2712,7 @@ export class DatabaseStorage implements IStorage {
       const [sale] = await db.select().from(sales).where(eq(sales.id, saleId))
       const amountPaid = Number.parseFloat(sale.amountPaid)
 
-      let paymentStatus: string
-      if (amountPaid >= newTotal) {
-        paymentStatus = "paid"
-      } else if (amountPaid > 0) {
-        paymentStatus = "partial"
-      } else {
-        paymentStatus = "unpaid"
-      }
+      const paymentStatus = calculateSalePaymentStatus(newTotal, amountPaid)
 
       await db
         .update(sales)
@@ -2673,6 +2722,8 @@ export class DatabaseStorage implements IStorage {
         })
         .where(eq(sales.id, saleId))
 
+      await this.reconcilePaymentHistoryBalances(saleId)
+      await this.syncCustomerAccount(sale.customerPhone)
       // AUTO-SYNC TRIGGER
       this.detectChanges("sales")
 
@@ -2714,14 +2765,7 @@ export class DatabaseStorage implements IStorage {
         const [sale] = await db.select().from(sales).where(eq(sales.id, saleId))
         const amountPaid = Number.parseFloat(sale.amountPaid)
 
-        let paymentStatus: string
-        if (amountPaid >= newTotal) {
-          paymentStatus = "paid"
-        } else if (amountPaid > 0) {
-          paymentStatus = "partial"
-        } else {
-          paymentStatus = "unpaid"
-        }
+        const paymentStatus = calculateSalePaymentStatus(newTotal, amountPaid)
 
         await db
           .update(sales)
@@ -2731,6 +2775,8 @@ export class DatabaseStorage implements IStorage {
           })
           .where(eq(sales.id, saleId))
 
+        await this.reconcilePaymentHistoryBalances(saleId)
+        await this.syncCustomerAccount(sale.customerPhone)
         // AUTO-SYNC TRIGGER
         this.detectChanges("sales")
 
@@ -2764,16 +2810,9 @@ export class DatabaseStorage implements IStorage {
       const [sale] = await db.select().from(sales).where(eq(sales.id, saleId))
       const amountPaid = Number.parseFloat(sale.amountPaid)
 
-      let paymentStatus: string
-      if (newTotal === 0) {
-        paymentStatus = "paid"
-      } else if (amountPaid >= newTotal) {
-        paymentStatus = "paid"
-      } else if (amountPaid > 0) {
-        paymentStatus = "partial"
-      } else {
-        paymentStatus = "unpaid"
-      }
+      const paymentStatus = newTotal === 0
+        ? "paid"
+        : calculateSalePaymentStatus(newTotal, amountPaid)
 
       await db
         .update(sales)
@@ -2783,11 +2822,14 @@ export class DatabaseStorage implements IStorage {
         })
         .where(eq(sales.id, saleId))
 
+      await this.reconcilePaymentHistoryBalances(saleId)
+      await this.syncCustomerAccount(sale.customerPhone)
       // AUTO-SYNC TRIGGER
       this.detectChanges("sales")
     }
 
     async deleteSale(saleId: string): Promise<void> {
+      const [sale] = await db.select().from(sales).where(eq(sales.id, saleId))
       const items = await db.select().from(saleItems).where(eq(saleItems.saleId, saleId))
 
       for (const item of items) {
@@ -2802,6 +2844,7 @@ export class DatabaseStorage implements IStorage {
       await db.delete(saleItems).where(eq(saleItems.saleId, saleId))
       await db.delete(paymentHistory).where(eq(paymentHistory.saleId, saleId))
       await db.delete(sales).where(eq(sales.id, saleId))
+      if (sale) await this.syncCustomerAccount(sale.customerPhone)
 
       // AUTO-SYNC TRIGGER
       this.detectChanges("sales")
@@ -3896,7 +3939,23 @@ export class DatabaseStorage implements IStorage {
       try {
         const consolidatedData = await this.getConsolidatedCustomerAccount(customerPhone)
         if (!consolidatedData) {
-          console.log(`[Storage] No sales found for customer ${customerPhone}, skipping sync`)
+          const existing = await db
+            .select()
+            .from(customerAccounts)
+            .where(eq(customerAccounts.customerPhone, customerPhone))
+          if (existing.length > 0) {
+            await db
+              .update(customerAccounts)
+              .set({
+                totalPurchased: "0",
+                totalPaid: "0",
+                currentBalance: "0",
+                lastTransactionDate: Date.now(),
+                updatedAt: new Date(),
+              })
+              .where(eq(customerAccounts.customerPhone, customerPhone))
+            this.detectChanges("customer_accounts")
+          }
           return
         }
 
@@ -3937,6 +3996,27 @@ export class DatabaseStorage implements IStorage {
       } catch (error) {
         console.error("[Storage] Error syncing customer account:", error)
         throw error
+      }
+    }
+
+    async reconcileAccountData(): Promise<void> {
+      const allSales = await this.getSales()
+      const customerPhones = new Set(allSales.map((sale) => sale.customerPhone).filter(Boolean))
+      const existingAccounts = await db.select().from(customerAccounts)
+      for (const account of existingAccounts) customerPhones.add(account.customerPhone)
+
+      for (const sale of allSales) {
+        if (sale.paymentStatus !== "full_return") {
+          const paymentStatus = calculateSalePaymentStatus(sale.totalAmount, sale.amountPaid)
+          if (paymentStatus !== sale.paymentStatus) {
+            await db.update(sales).set({ paymentStatus }).where(eq(sales.id, sale.id))
+          }
+        }
+        await this.reconcilePaymentHistoryBalances(sale.id)
+      }
+
+      for (const customerPhone of customerPhones) {
+        await this.syncCustomerAccount(customerPhone)
       }
     }
 

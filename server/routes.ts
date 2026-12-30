@@ -13,6 +13,7 @@ import {
 } from "@shared/schema"
 import { z } from "zod"
 import crypto from "crypto"
+import { calculateSalePaymentStatus } from "@shared/financials"
 
 // Rate limiting for admin PIN verification (prevent brute force)
 // NOTE: This is an in-memory implementation suitable for single-instance deployments.
@@ -237,6 +238,10 @@ function invalidateInventoryCache(): void {
 export async function registerRoutes(app: Express): Promise<Server> {
   // Start rate limiting cleanup
   startPinCleanup()
+
+  // Normalize legacy payment statuses, payment snapshots, and customer totals
+  // before the API starts serving account data.
+  await storage.reconcileAccountData()
 
   // Products - with caching
   app.get("/api/products", async (_req, res) => {
@@ -804,20 +809,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
   })
 
   // Record Payment History (for direct recording if needed)
-  app.post("/api/payment-history", async (req, res) => {
+  app.post("/api/payment-history", requirePerm("payment:edit"), async (req, res) => {
     try {
       const validated = insertPaymentHistorySchema.parse(req.body)
-      const paymentHistory = await storage.recordPaymentHistory({
-        saleId: validated.saleId,
-        customerPhone: validated.customerPhone,
-        amount: Number.parseFloat(validated.amount),
-        previousBalance: Number.parseFloat(validated.previousBalance),
-        newBalance: Number.parseFloat(validated.newBalance),
-        paymentMethod: validated.paymentMethod,
-        notes: validated.notes ?? undefined,
-      })
+      const amount = Number(validated.amount)
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return res.status(400).json({ error: "Invalid payment amount: must be a positive number" })
+      }
 
-      res.json(paymentHistory)
+      // Payment history is a ledger of real payments, so write it through the
+      // same path that updates the sale balance and calculates before/after balances.
+      const updatedSale = await storage.updateSalePayment(
+        validated.saleId,
+        Math.round(amount * 100) / 100,
+        validated.paymentMethod,
+        validated.notes ?? undefined,
+      )
+
+      res.json(updatedSale)
     } catch (error) {
       if (error instanceof z.ZodError) {
         res.status(400).json({ error: "Invalid payment history data", details: error.errors })
@@ -1141,10 +1150,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const validatedSale = insertSaleSchema.parse(saleData)
       const validatedItems = z.array(insertSaleItemSchema).parse(items)
+      const totalAmount = Number(validatedSale.totalAmount)
+      const amountPaid = Number(validatedSale.amountPaid)
+      if (!Number.isFinite(totalAmount) || totalAmount < 0 ||
+          !Number.isFinite(amountPaid) || amountPaid < 0 || amountPaid > totalAmount) {
+        return res.status(400).json({
+          error: "Invalid payment amounts",
+          details: "Amount paid must be between zero and the sale total.",
+        })
+      }
 
-      // FIXED: Add missing properties
+      // The server owns the persisted status; never trust a client-supplied label.
+      const normalizedTotal = Math.round(totalAmount * 100) / 100
+      const normalizedPaid = Math.round(amountPaid * 100) / 100
       const extendedSaleData = {
         ...validatedSale,
+        totalAmount: normalizedTotal,
+        amountPaid: normalizedPaid,
+        paymentStatus: calculateSalePaymentStatus(normalizedTotal, normalizedPaid),
         dueDate: saleData.dueDate || null,
         isManualBalance: saleData.isManualBalance || false,
         notes: saleData.notes || null,
@@ -1236,14 +1259,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Round to 2 decimal places
       const roundedAmount = Math.round(amountPaid * 100) / 100
       const totalAmount = Math.round(Number.parseFloat(sale.totalAmount || "0") * 100) / 100
-
-      // Calculate new payment status
-      let paymentStatus = "unpaid"
-      if (roundedAmount >= totalAmount) {
-        paymentStatus = "paid"
-      } else if (roundedAmount > 0) {
-        paymentStatus = "partial"
+      if (roundedAmount > totalAmount) {
+        return res.status(400).json({ error: "Amount paid cannot exceed the sale total" })
       }
+
+      const paymentStatus = calculateSalePaymentStatus(totalAmount, roundedAmount)
 
       // Update the sale's paid amount and status directly
       const updatedSale = await storage.updateSalePaidAmount(req.params.id, roundedAmount, paymentStatus)
