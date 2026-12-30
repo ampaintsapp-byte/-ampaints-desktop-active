@@ -179,13 +179,12 @@ export default function UnpaidBills() {
       const response = await apiRequest("POST", "/api/sales/manual-balance", data)
       return response.json()
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/sales"] })
-      queryClient.invalidateQueries({ queryKey: ["/api/dashboard-stats"] })
-      refetchAllSales()
+    onSuccess: async () => {
+      await queryClient.invalidateQueries()
+      await refetchAllSales()
       toast({
-        title: "Balance added",
-        description: "New pending balance has been created.",
+        title: "New due added",
+        description: "The amount was added to the customer’s outstanding balance.",
       })
       setManualBalanceDialogOpen(false)
       setManualBalanceForm({
@@ -197,7 +196,7 @@ export default function UnpaidBills() {
       })
     },
     onError: (error: Error) => {
-      toast({ title: "Failed to add balance", variant: "destructive" })
+      toast({ title: "Failed to add due", variant: "destructive" })
     },
   })
 
@@ -361,6 +360,7 @@ export default function UnpaidBills() {
       const sortedBills = [...selectedCustomer.bills].sort(
         (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
       )
+      const returnImpact = calculateReturnFinancialImpact(allSales, allReturns)
 
       let remainingPayment = amount
       for (const bill of sortedBills) {
@@ -368,7 +368,10 @@ export default function UnpaidBills() {
 
         const billTotal = safeParseFloat(bill.totalAmount)
         const billPaid = safeParseFloat(bill.amountPaid)
-        const billOutstanding = roundNumber(billTotal - billPaid)
+        const billOutstanding = Math.max(
+          0,
+          returnImpact.outstandingBySaleId.get(bill.id) ?? roundNumber(billTotal - billPaid),
+        )
 
         if (billOutstanding > 0) {
           const paymentForThisBill = Math.min(billOutstanding, remainingPayment)
@@ -382,9 +385,9 @@ export default function UnpaidBills() {
         }
       }
 
-      queryClient.invalidateQueries({ queryKey: ["/api/sales"] })
-      queryClient.invalidateQueries({ queryKey: ["/api/dashboard-stats"] })
-      refetchAllSales()
+      // Refresh payment history, reports, statements, returns, and account summaries together.
+      await queryClient.invalidateQueries()
+      await refetchAllSales()
 
       toast({
         title: "Payment recorded",
@@ -442,7 +445,7 @@ export default function UnpaidBills() {
               data-testid="button-add-balance"
             >
               <Plus className="h-4 w-4" />
-              Add Balance
+              Add New Due
             </Button>
           )}
         </div>
@@ -866,10 +869,10 @@ export default function UnpaidBills() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Plus className="h-5 w-5 text-blue-600" />
-              Add Pending Balance
+              Add New Due
             </DialogTitle>
             <DialogDescription>
-              Add a manual balance entry for a customer
+              This creates a new unpaid amount and increases the customer’s due. To record money received, use Record Payment on that customer’s card.
             </DialogDescription>
           </DialogHeader>
 
@@ -989,7 +992,7 @@ export default function UnpaidBills() {
               disabled={createManualBalanceMutation.isPending}
               data-testid="button-confirm-balance"
             >
-              {createManualBalanceMutation.isPending ? "Adding..." : "Add Balance"}
+              {createManualBalanceMutation.isPending ? "Adding..." : "Add Due"}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -13,7 +13,7 @@ import {
 } from "@shared/schema"
 import { z } from "zod"
 import crypto from "crypto"
-import { calculateSalePaymentStatus } from "@shared/financials"
+import { calculateReturnFinancialImpact, calculateSalePaymentStatus } from "@shared/financials"
 
 // Rate limiting for admin PIN verification (prevent brute force)
 // NOTE: This is an in-memory implementation suitable for single-instance deployments.
@@ -1210,9 +1210,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return
       }
 
-      const totalAmount = Math.round(Number.parseFloat(sale.totalAmount || "0") * 100) / 100
-      const amountPaid = Math.round(Number.parseFloat(sale.amountPaid || "0") * 100) / 100
-      const outstanding = Math.round(Math.max(0, totalAmount - amountPaid) * 100) / 100
+      const customerSales = await storage.getSalesByCustomerPhone(sale.customerPhone)
+      const customerReturns = await storage.getReturnsByCustomerPhone(sale.customerPhone)
+      const returnImpact = calculateReturnFinancialImpact(customerSales, customerReturns)
+      const outstanding = Math.max(
+        0,
+        returnImpact.outstandingBySaleId.get(sale.id) ??
+          Math.round((Number.parseFloat(sale.totalAmount || "0") - Number.parseFloat(sale.amountPaid || "0")) * 100) / 100,
+      )
 
       if (roundedAmount > outstanding) {
         res.status(400).json({
@@ -1228,9 +1233,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         res.json(updatedSale)
       } catch (storageError) {
         console.error("[API] Storage error on payment update:", storageError)
-        res.status(500).json({
-          error: storageError instanceof Error ? storageError.message : "Failed to record payment",
-        })
+        const message = storageError instanceof Error ? storageError.message : "Failed to record payment"
+        const status = message.includes("exceeds outstanding balance") ? 400 : 500
+        res.status(status).json({ error: message })
       }
     } catch (error) {
       console.error("Error recording payment:", error)
