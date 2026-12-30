@@ -179,12 +179,7 @@ export default function UnpaidBills() {
       const response = await apiRequest("POST", "/api/sales/manual-balance", data)
       return response.json()
     },
-    onSuccess: () => {
-      if (remainingPayment > 0.009) {
-        throw new Error("Payment could not be fully applied to the current outstanding bills. Refresh and try again.")
-      }
-
-      // Refresh payment history, reports, statements, returns, and account summaries together.
+    onSuccess: async () => {
       await queryClient.invalidateQueries()
       await refetchAllSales()
       toast({
@@ -390,9 +385,9 @@ export default function UnpaidBills() {
         }
       }
 
-      queryClient.invalidateQueries({ queryKey: ["/api/sales"] })
-      queryClient.invalidateQueries({ queryKey: ["/api/dashboard-stats"] })
-      refetchAllSales()
+      // Refresh payment history, reports, statements, returns, and account summaries together.
+      await queryClient.invalidateQueries()
+      await refetchAllSales()
 
       toast({
         title: "Payment recorded",
