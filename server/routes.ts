@@ -1210,9 +1210,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return
       }
 
-      const totalAmount = Math.round(Number.parseFloat(sale.totalAmount || "0") * 100) / 100
-      const amountPaid = Math.round(Number.parseFloat(sale.amountPaid || "0") * 100) / 100
-      const outstanding = Math.round(Math.max(0, totalAmount - amountPaid) * 100) / 100
+      const customerSales = await storage.getSalesByCustomerPhone(sale.customerPhone)
+      const customerReturns = await storage.getReturnsByCustomerPhone(sale.customerPhone)
+      const returnImpact = calculateReturnFinancialImpact(customerSales, customerReturns)
+      const outstanding = Math.max(
+        0,
+        returnImpact.outstandingBySaleId.get(sale.id) ??
+          Math.round((Number.parseFloat(sale.totalAmount || "0") - Number.parseFloat(sale.amountPaid || "0")) * 100) / 100,
+      )
 
       if (roundedAmount > outstanding) {
         res.status(400).json({
