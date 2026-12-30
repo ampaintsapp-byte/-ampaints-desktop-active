@@ -1255,14 +1255,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Round to 2 decimal places
       const roundedAmount = Math.round(amountPaid * 100) / 100
       const totalAmount = Math.round(Number.parseFloat(sale.totalAmount || "0") * 100) / 100
-
-      // Calculate new payment status
-      let paymentStatus = "unpaid"
-      if (roundedAmount >= totalAmount) {
-        paymentStatus = "paid"
-      } else if (roundedAmount > 0) {
-        paymentStatus = "partial"
+      if (roundedAmount > totalAmount) {
+        return res.status(400).json({ error: "Amount paid cannot exceed the sale total" })
       }
+
+      const paymentStatus = calculateSalePaymentStatus(totalAmount, roundedAmount)
 
       // Update the sale's paid amount and status directly
       const updatedSale = await storage.updateSalePaidAmount(req.params.id, roundedAmount, paymentStatus)
