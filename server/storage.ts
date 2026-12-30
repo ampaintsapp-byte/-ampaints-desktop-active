@@ -2678,14 +2678,7 @@ export class DatabaseStorage implements IStorage {
       const [sale] = await db.select().from(sales).where(eq(sales.id, saleId))
       const amountPaid = Number.parseFloat(sale.amountPaid)
 
-      let paymentStatus: string
-      if (amountPaid >= newTotal) {
-        paymentStatus = "paid"
-      } else if (amountPaid > 0) {
-        paymentStatus = "partial"
-      } else {
-        paymentStatus = "unpaid"
-      }
+      const paymentStatus = calculateSalePaymentStatus(newTotal, amountPaid)
 
       await db
         .update(sales)
@@ -2781,16 +2774,9 @@ export class DatabaseStorage implements IStorage {
       const [sale] = await db.select().from(sales).where(eq(sales.id, saleId))
       const amountPaid = Number.parseFloat(sale.amountPaid)
 
-      let paymentStatus: string
-      if (newTotal === 0) {
-        paymentStatus = "paid"
-      } else if (amountPaid >= newTotal) {
-        paymentStatus = "paid"
-      } else if (amountPaid > 0) {
-        paymentStatus = "partial"
-      } else {
-        paymentStatus = "unpaid"
-      }
+      const paymentStatus = newTotal === 0
+        ? "paid"
+        : calculateSalePaymentStatus(newTotal, amountPaid)
 
       await db
         .update(sales)
