@@ -1228,9 +1228,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         res.json(updatedSale)
       } catch (storageError) {
         console.error("[API] Storage error on payment update:", storageError)
-        res.status(500).json({
-          error: storageError instanceof Error ? storageError.message : "Failed to record payment",
-        })
+        const message = storageError instanceof Error ? storageError.message : "Failed to record payment"
+        const status = message.includes("exceeds outstanding balance") ? 400 : 500
+        res.status(status).json({ error: message })
       }
     } catch (error) {
       console.error("Error recording payment:", error)
