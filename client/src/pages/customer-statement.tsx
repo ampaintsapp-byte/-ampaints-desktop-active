@@ -2409,8 +2409,8 @@ Thank you for your business!`
             <Button variant="outline" onClick={() => setCashLoanDialogOpen(false)}>
               Cancel
             </Button>
-            <Button onClick={handleAddCashLoan} disabled={addCashLoanMutation.isPending} data-testid="button-add-loan">
-              {addCashLoanMutation.isPending ? "Adding..." : "Add Balance"}
+            <Button onClick={handleAddCashLoan} disabled={recordAccountPaymentMutation.isPending} data-testid="button-record-account-payment">
+              {recordAccountPaymentMutation.isPending ? "Recording..." : "Record Payment"}
             </Button>
           </DialogFooter>
         </DialogContent>
