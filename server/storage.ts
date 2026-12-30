@@ -2517,15 +2517,24 @@ export class DatabaseStorage implements IStorage {
           .where(eq(sales.id, saleId))
 
         // Record payment history with correct balance entries
-        const paymentRecord = await this.recordPaymentHistory({
-          saleId,
-          customerPhone: sale.customerPhone,
-          amount,
-          previousBalance,
-          newBalance,
-          paymentMethod: paymentMethod || "cash",
-          notes,
-        })
+        let paymentRecord: PaymentHistory
+        try {
+          paymentRecord = await this.recordPaymentHistory({
+            saleId,
+            customerPhone: sale.customerPhone,
+            amount,
+            previousBalance,
+            newBalance,
+            paymentMethod: paymentMethod || "cash",
+            notes,
+          })
+        } catch (historyError) {
+          await db
+            .update(sales)
+            .set({ amountPaid: sale.amountPaid, paymentStatus: sale.paymentStatus })
+            .where(eq(sales.id, saleId))
+          throw historyError
+        }
 
         console.log("[Payment Recorded Storage]", {
           saleId,
