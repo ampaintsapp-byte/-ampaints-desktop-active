@@ -180,9 +180,13 @@ export default function UnpaidBills() {
       return response.json()
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/sales"] })
-      queryClient.invalidateQueries({ queryKey: ["/api/dashboard-stats"] })
-      refetchAllSales()
+      if (remainingPayment > 0.009) {
+        throw new Error("Payment could not be fully applied to the current outstanding bills. Refresh and try again.")
+      }
+
+      // Refresh payment history, reports, statements, returns, and account summaries together.
+      await queryClient.invalidateQueries()
+      await refetchAllSales()
       toast({
         title: "Balance added",
         description: "New pending balance has been created.",
@@ -361,6 +365,7 @@ export default function UnpaidBills() {
       const sortedBills = [...selectedCustomer.bills].sort(
         (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
       )
+      const returnImpact = calculateReturnFinancialImpact(allSales, allReturns)
 
       let remainingPayment = amount
       for (const bill of sortedBills) {
@@ -368,7 +373,10 @@ export default function UnpaidBills() {
 
         const billTotal = safeParseFloat(bill.totalAmount)
         const billPaid = safeParseFloat(bill.amountPaid)
-        const billOutstanding = roundNumber(billTotal - billPaid)
+        const billOutstanding = Math.max(
+          0,
+          returnImpact.outstandingBySaleId.get(bill.id) ?? roundNumber(billTotal - billPaid),
+        )
 
         if (billOutstanding > 0) {
           const paymentForThisBill = Math.min(billOutstanding, remainingPayment)
@@ -442,7 +450,7 @@ export default function UnpaidBills() {
               data-testid="button-add-balance"
             >
               <Plus className="h-4 w-4" />
-              Add Balance
+              Add New Due
             </Button>
           )}
         </div>
@@ -869,7 +877,7 @@ export default function UnpaidBills() {
               Add Pending Balance
             </DialogTitle>
             <DialogDescription>
-              Add a manual balance entry for a customer
+              This creates a new unpaid amount and increases the customer’s due. To record money received, use Record Payment on that customer’s card.
             </DialogDescription>
           </DialogHeader>
 
@@ -989,7 +997,7 @@ export default function UnpaidBills() {
               disabled={createManualBalanceMutation.isPending}
               data-testid="button-confirm-balance"
             >
-              {createManualBalanceMutation.isPending ? "Adding..." : "Add Balance"}
+              {createManualBalanceMutation.isPending ? "Adding..." : "Add Due"}
             </Button>
           </DialogFooter>
         </DialogContent>
